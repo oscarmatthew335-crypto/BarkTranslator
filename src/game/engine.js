@@ -1,46 +1,40 @@
-// The runner's rules as plain functions (no React, no timers), so they can be
-// tested and the screen only has to draw whatever state comes out.
+// Side-scroller runner rules as plain functions (v4.0), no React or timers.
 //
-// World units: the view is VIEW_W wide and VIEW_H tall; the pet's feet sit on
-// GROUND. Heights are measured upward from the ground. The pet stays at the
-// same spot on screen while the world scrolls by `dist`.
+// World units: the visible strip is VIEW_W wide and VIEW_H tall; the pet's
+// wheels sit on GROUND and heights are measured upward. The pet stays near a
+// third from the left (PLAYER_X) while the world scrolls past by `dist`.
 
 import { makeRng, pick, hashString } from './random';
-import { OBSTACLES, COLLECTIBLES, ENDLESS_MAX_SPEED, isSurpriseObstacleAllowed, placeAtDist, stageObstaclesAt } from './stages';
-import { difficultyFor, patternsFor, PATTERNS, isStraightAt } from './chunks';
+import { OBSTACLES, COLLECTIBLES, ENDLESS_MAX_SPEED, VISIBLE_PLACES, isSurpriseObstacleAllowed, placeAtDist, stageObstaclesAt } from './stages';
+import { difficultyFor, patternsFor, PATTERNS } from './chunks';
 
 export const VIEW_W = 400;
 export const VIEW_H = 220;
 export const GROUND = 186;
-export const PLAYER_X = 64;
+export const PLAYER_X = 112;
 export const PLAYER_W = 46;
 export const PLAYER_H = 40;
 export const DUCK_H = 22;
-export const LANES = [-1, 0, 1];
-export const LANE_SWITCH_SPEED = 14; // the old constant-speed move (lanes per second), kept for reference
-export const LANE_EASE_S = 0.14; // a lane change eases out over this long
-export const LANE_LEAN_DEG = 12; // the pet leans this far early in a lane change
+
 export const GRAVITY = 1900;
 export const JUMP_V = 700;
-export const DOUBLE_JUMP_V = 440; // snappier second jump while in the air
-// A double jump is a spin trick: land it without a bump for a few treats.
+export const DOUBLE_JUMP_V = 440;
+// A double jump is a spin trick: land it without a bump for bonus treats.
 export const TRICK_TREATS = 3;
-export const TRICK_CAP = 5; // rewarded tricks per run
-export const MAX_JUMP_HEIGHT = 124; // prevents floating high into the top HUD
-export const JUMP_BUFFER = 0.12; // a tap just before landing still jumps
-export const GRIND_MIN = 0.35; // landing on a low obstacle above this share of its height grinds over it
-export const GRIND_HOP_V = 380; // the hop off the end of a grind
-export const SWIPE_DUCK_S = 0.6; // a swipe down ducks for this long
-// The first 25 seconds of Endless and Chase (and the first stage of a place)
-// are a warm-up: one obstacle at a time, nothing moving, a treat guide before
-// each one. Measured as distance: 25 s at the starting speed.
+export const TRICK_CAP = 5;
+export const MAX_JUMP_HEIGHT = 124;
+export const JUMP_BUFFER = 0.12;
+export const GRIND_MIN = 0.35; // landing on a low/grind obstacle above this share grinds over it
+export const GRIND_HOP_V = 380;
+export const SWIPE_DUCK_S = 0.6;
+
 export const WARMUP_S = 25;
-export const FIRST_RUN_SPEED = 0.85; // a player's very first run is slower during the warm-up
-export const PATTERN_CHANCE = 0.6; // after the warm-up, how often a designed pattern is used
+export const FIRST_RUN_SPEED = 0.85;
+export const PATTERN_CHANCE = 0.62;
 export const HIT_INVULN_S = 1.2;
 export const HIT_SLOW_S = 0.6;
 
-export const POWER_DURATION = { speed: 4, magnet: 8, double: 10 }; // shield lasts until it is used
+export const POWER_DURATION = { speed: 4, magnet: 8, double: 10 };
 export const ZOOMIES_END_INVULN_S = 0.8;
 export const CONTINUE_MIN_SECONDS = 15;
 export const SPEED_BOOST = 1.4;
@@ -48,7 +42,6 @@ export const MAGNET_RANGE = 150;
 export const MAGNET_PULL = 520;
 export const REDUCED_MOTION_SPEED = 0.8;
 
-// Combo thresholds for the multiplier: 1x -> 2x -> 3x -> 5x.
 export const COMBO_THRESHOLDS = [
   { combo: 0, multiplier: 1 },
   { combo: 3, multiplier: 2 },
@@ -56,40 +49,34 @@ export const COMBO_THRESHOLDS = [
   { combo: 10, multiplier: 5 }
 ];
 
-// Endless and chase score: one point per DIST_PER_POINT of distance, plus
-// TREAT_POINTS for each treat times the multiplier at the moment it was
-// collected. Treat points are banked, so a later hit never lowers the score.
 export const DIST_PER_POINT = 10;
 export const TREAT_POINTS = 10;
 
 export const CHUNK_LENGTH = 2200;
 export const CHUNK_LOOKAHEAD = 1600;
 
-// Chase mode gap rules (0 = caught, 100 = max lead).
 export const CHASE_GAP_MAX = 100;
 export const CHASE_GAP_START = 70;
-export const CHASE_SHRINK_START = 2; // shrinks slowly at the start (per second)
-export const CHASE_SHRINK_END = 6; // shrinks faster at CHASE_RAMP_SECONDS (per second)
+export const CHASE_SHRINK_START = 2;
+export const CHASE_SHRINK_END = 6;
 export const CHASE_RAMP_SECONDS = 90;
 export const CHASE_SHRINK_RATE = CHASE_SHRINK_START;
-export const CHASE_HIT_DROP = 20; // shrinks on each hit
-export const CHASE_TREAT_GAIN = 4; // each treat grows the gap
-export const CHASE_STREAK_GAIN = 5; // clean streak grows the gap (per second)
-export const CHASE_SPEED_GAIN = 12; // speed power-up grows it more (per second)
+export const CHASE_HIT_DROP = 20;
+export const CHASE_TREAT_GAIN = 4;
+export const CHASE_STREAK_GAIN = 5;
+export const CHASE_SPEED_GAIN = 12;
 export const CHASE_CLEAN_STREAK_S = 3;
-export const CHASE_CONTINUE_GAP = 40; // gap restored when continuing once in Chase
+export const CHASE_CONTINUE_GAP = 40;
 
 const TREAT_W = 22;
 const POWER_W = 28;
 
-// --- shapes --------------------------------------------------------------
+// --- hitboxes & overlaps ---------------------------------------------------
 
 export function overlaps(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
-// The pet's box in world units. y/h measured upward from the ground, so a box
-// is { x, y: bottom, w, h }. A little smaller than the drawing, to be kind.
 export function playerBox(player, dist) {
   const h = player.ducking && player.height <= 0 ? DUCK_H : PLAYER_H;
   return { x: dist + 6, y: player.height + 2, w: PLAYER_W - 12, h: h - 6 };
@@ -99,24 +86,10 @@ export function entityBox(e) {
   return { x: e.x + 6, y: e.y + 1, w: e.w - 12, h: Math.max(2, e.h - 2) };
 }
 
-// --- building a stage -----------------------------------------------------
+// --- stage & chunk building ------------------------------------------------
 
-// How far the pet travels during one jump at this speed.
 export const jumpDistance = (speed) => ((2 * JUMP_V) / GRAVITY) * speed;
 export const warmupDist = (stage) => WARMUP_S * (stage.speed || 0);
-
-// Ease-out for lane changes: fast at the start, settling into the lane.
-export const laneEase = (u) => 1 - Math.pow(1 - Math.max(0, Math.min(1, u)), 3);
-
-// How far the pet leans (degrees, + = right) during a lane change: peaks a
-// third of the way in and is back to 0 when it arrives.
-export function laneLean(player) {
-  if (!player || player.laneT == null) return 0;
-  const u = Math.min(1, player.laneT / LANE_EASE_S);
-  if (u >= 1) return 0;
-  const dir = Math.sign((player.targetLane ?? 0) - (player.laneFrom ?? 0));
-  return dir * LANE_LEAN_DEG * 6.75 * u * (1 - u) * (1 - u);
-}
 
 function weighted(rng, weights) {
   const entries = Object.entries(weights).filter(([, w]) => w > 0);
@@ -132,7 +105,6 @@ function weighted(rng, weights) {
 function makeVarietyState() {
   return {
     recentTypes: [],
-    laneLast: {},
     lastPatternId: null,
     lastSetPieceId: null,
     setPieceCounts: {},
@@ -143,11 +115,8 @@ function makeVarietyState() {
 
 function cloneVarietyState(vs) {
   if (!vs) return makeVarietyState();
-  const laneLast = {};
-  for (const [k, v] of Object.entries(vs.laneLast || {})) laneLast[k] = v.slice();
   return {
     recentTypes: (vs.recentTypes || []).slice(-12),
-    laneLast,
     lastPatternId: vs.lastPatternId || null,
     lastSetPieceId: vs.lastSetPieceId || null,
     setPieceCounts: { ...(vs.setPieceCounts || {}) },
@@ -156,32 +125,23 @@ function cloneVarietyState(vs) {
   };
 }
 
-function recordObstacleChoice(state, type, trackLane = 0) {
+function recordObstacleChoice(state, type) {
   if (!state || !type) return;
   state.recentTypes.push(type);
   if (state.recentTypes.length > 12) state.recentTypes.shift();
-  const prev = state.laneLast[trackLane] || [];
-  state.laneLast[trackLane] = [...prev.slice(-1), type];
 }
 
-// Picks an obstacle from `weights`, never picking the same type 3 times in a row
-// (globally or on `trackLane`) and ensuring every 10 obstacles cover >= 3 types
-// when `poolDistinctCount >= 3`.
-function pickVariedObstacle(rng, weights, state, { trackLane = 0, poolDistinctCount = null } = {}) {
+function pickVariedObstacle(rng, weights, state, { poolDistinctCount = null } = {}) {
   const entries = Object.entries(weights || {}).filter(([, w]) => w > 0);
   if (!entries.length) return null;
   if (entries.length === 1) {
     const only = entries[0][0];
-    recordObstacleChoice(state, only, trackLane);
+    recordObstacleChoice(state, only);
     return only;
   }
   const recent = state.recentTypes;
   const lastGlobal2 = recent.length >= 2 && recent[recent.length - 1] === recent[recent.length - 2] ? recent[recent.length - 1] : null;
-  const lp = state.laneLast[trackLane] || [];
-  const lastLane2 = lp.length >= 2 && lp[0] === lp[1] ? lp[0] : null;
-
-  let candidates = entries.filter(([k]) => k !== lastGlobal2 && k !== lastLane2);
-  if (!candidates.length) candidates = entries.filter(([k]) => k !== lastGlobal2);
+  let candidates = entries.filter(([k]) => k !== lastGlobal2);
   if (!candidates.length) candidates = entries;
 
   const distinctTotal = poolDistinctCount ?? entries.length;
@@ -200,15 +160,12 @@ function pickVariedObstacle(rng, weights, state, { trackLane = 0, poolDistinctCo
   }
 
   const chosen = weighted(rng, Object.fromEntries(candidates));
-  recordObstacleChoice(state, chosen, trackLane);
+  recordObstacleChoice(state, chosen);
   return chosen;
 }
 
-// Stage length in world units: base speed plus half the ramp, for its seconds.
 export const stageLength = (stage) => Math.round((stage.speed + stage.ramp / 2) * stage.seconds);
 
-// Lay out obstacles, treats and power-ups along the stage. The same seed gives
-// the same layout. Gaps always leave room to land and react.
 export function buildLevel(stage, seed) {
   const rng = makeRng(seed);
   const length = stageLength(stage);
@@ -221,44 +178,41 @@ export function buildLevel(stage, seed) {
   for (let i = 0; i < powerCount; i++) powerAt.add(Math.floor(((i + 1) / (powerCount + 1)) * 100));
 
   const warm = stage.index === 0 ? warmupDist(stage) : 0;
-  const stillMix = Object.fromEntries(Object.entries(stage.obstacles).filter(([k]) => !OBSTACLES[k].move));
+  const stillMix = Object.fromEntries(Object.entries(stage.obstacles).filter(([k]) => OBSTACLES[k] && !OBSTACLES[k].move));
   const vState = makeVarietyState();
+
   while (x < length - 260) {
     const progress = x / length;
     const speed = stage.speed + stage.ramp * progress;
     const warming = x < warm;
     const mix = warming && Object.keys(stillMix).length ? stillMix : stage.obstacles;
-    const type = pickVariedObstacle(rng, mix, vState, { trackLane: 0, poolDistinctCount: Object.keys(mix).length });
+    const type = pickVariedObstacle(rng, mix, vState, { poolDistinctCount: Object.keys(mix).length });
     const o = OBSTACLES[type];
-    entities.push({ id: id++, kind: 'obstacle', type, trackLane: 0, x, y: o.y, w: o.w, h: o.h, lane: o.lane, move: o.move });
+    entities.push({ id: id++, kind: 'obstacle', type, x, y: o.y, w: o.w, h: o.h, lane: o.lane, grind: Boolean(o.grind), move: o.move });
 
-    // Treats: an arc over a low obstacle, or a line on the ground under a high one.
     const treat = pick(rng, treatTypes);
     if (rng() < 0.8 || warming) {
-      // Along the path of a well-timed jump, so a good jump collects them all.
       const jd = jumpDistance(speed);
       const centre = x + o.w / 2;
       for (let k = -1; k <= 1; k++) {
         if (o.lane === 'low') {
           const tt = (jd / 2 + k * jd * 0.28) / speed;
           const h = JUMP_V * tt - (GRAVITY / 2) * tt * tt;
-          entities.push({ id: id++, kind: 'treat', type: treat, trackLane: 0, x: centre + k * jd * 0.28 - TREAT_W / 2, y: h + 6, w: TREAT_W, h: TREAT_W });
+          entities.push({ id: id++, kind: 'treat', type: treat, x: centre + k * jd * 0.28 - TREAT_W / 2, y: h + 6, w: TREAT_W, h: TREAT_W });
         } else {
-          entities.push({ id: id++, kind: 'treat', type: treat, trackLane: 0, x: centre + k * 26 - TREAT_W / 2, y: 2, w: TREAT_W, h: TREAT_W });
+          entities.push({ id: id++, kind: 'treat', type: treat, x: centre + k * 26 - TREAT_W / 2, y: 2, w: TREAT_W, h: TREAT_W });
         }
       }
     }
 
-    // A pair: jump one, then duck the next (or the other way round) soon after. The gap is the jump plus about
-    // a third of a second on the ground to react, so it is always possible.
     let pair = 0;
     if (stage.combo && rng() < stage.combo && x > 900 && !warming) {
-      const other = Object.keys(stage.obstacles).filter((k) => OBSTACLES[k].lane !== o.lane && !OBSTACLES[k].move);
-      if (other.length) {
-        const t2 = pick(rng, other);
+      const other = Object.fromEntries(Object.entries(stage.obstacles).filter(([k]) => OBSTACLES[k] && OBSTACLES[k].lane !== o.lane && !OBSTACLES[k].move));
+      if (Object.keys(other).length) {
+        const t2 = pickVariedObstacle(rng, other, vState, { poolDistinctCount: Object.keys(mix).length });
         const o2 = OBSTACLES[t2];
         const x2 = x + o.w + jumpDistance(speed) * (o.lane === 'low' ? 1 : 0.5) + speed * 0.34;
-        entities.push({ id: id++, kind: 'obstacle', type: t2, trackLane: 0, x: x2, y: o2.y, w: o2.w, h: o2.h, lane: o2.lane, move: 0 });
+        entities.push({ id: id++, kind: 'obstacle', type: t2, x: x2, y: o2.y, w: o2.w, h: o2.h, lane: o2.lane, grind: Boolean(o2.grind), move: 0 });
         pair = x2 + o2.w - (x + o.w);
       }
     }
@@ -267,17 +221,16 @@ export function buildLevel(stage, seed) {
     const gap = minGap + (rng() * 260) / stage.density;
     const mid = x + o.w + gap / 2;
 
-    // A row of treats between obstacles on the ground, sometimes.
     if (rng() < 0.55) {
       for (let k = 0; k < 3; k++) {
-        entities.push({ id: id++, kind: 'treat', type: treat, trackLane: 0, x: mid - 40 + k * 28, y: 2, w: TREAT_W, h: TREAT_W });
+        entities.push({ id: id++, kind: 'treat', type: treat, x: mid - 40 + k * 28, y: 2, w: TREAT_W, h: TREAT_W });
       }
     }
     const pct = Math.floor(progress * 100);
     for (const p of powerAt) {
       if (pct >= p) {
         powerAt.delete(p);
-        entities.push({ id: id++, kind: 'power', type: pick(rng, stage.powerUps), trackLane: 0, x: mid + 50, y: 46, w: POWER_W, h: POWER_W });
+        entities.push({ id: id++, kind: 'power', type: pick(rng, stage.powerUps), x: mid + 50, y: 46, w: POWER_W, h: POWER_W });
         break;
       }
     }
@@ -288,29 +241,33 @@ export function buildLevel(stage, seed) {
   return { entities, length, totalTreats };
 }
 
-// Lay one hand-made pattern (src/game/chunks.js) at x, with the active place's own
-// obstacles swapped into its slots. Returns null when no pattern fits.
-function placePattern(rng, stage, { x, speed, maxSpeed, treat, nextId, activeMix, seed = 1, varietyState }) {
+function placePattern(rng, stage, { x, speed, maxSpeed, treat, nextId, activeMix, varietyState }) {
   const pool = activeMix || stageObstaclesAt(stage, x);
   const poolDistinctCount = Object.keys(pool).length;
   const still = (lane) => Object.fromEntries(Object.entries(pool).filter(([k]) => OBSTACLES[k]?.lane === lane && !OBSTACLES[k].move));
+  const grinds = Object.fromEntries(Object.entries(pool).filter(([k]) => OBSTACLES[k]?.grind));
   const allHighs = Object.fromEntries(Object.entries(pool).filter(([k]) => OBSTACLES[k]?.lane === 'high'));
   const lows = still('low');
   const highs = still('high');
   const jd = jumpDistance(speed);
   const prevType = varietyState?.recentTypes?.[varietyState.recentTypes.length - 1] || null;
   const prevType2 = varietyState?.recentTypes?.[varietyState.recentTypes.length - 2] || null;
-  const straightHere = isStraightAt(x, seed) && isStraightAt(x + 2.2 * jd, seed);
   const highPool = Object.keys(highs).length >= 2 ? highs : Object.keys(allHighs).length >= 2 ? allHighs : highs;
   const highKeys = Object.keys(highPool);
   const onlyHigh = highKeys.length === 1 ? highKeys[0] : null;
   const highSlotsCount = (p) => p.items.filter((it) => it.slot === 'high').length;
+  const grindFallback = Object.keys(grinds).length ? grinds : pool.bench ? { bench: 1 } : lows;
+  const grindKeys = Object.keys(grindFallback);
+  const onlyGrind = grindKeys.length === 1 ? grindKeys[0] : null;
+  const grindSlotsCount = (p) => p.items.filter((it) => it.slot === 'grind').length;
 
   const canPlace = (p) => {
     if (p.id === varietyState?.lastPatternId) return false;
     if (p.setPiece && p.id === varietyState?.lastSetPieceId) return false;
-    if (p.onlyStraight && !straightHere) return false;
-    if (p.id === 'bench-grind' && (!pool.bench || prevType === 'bench')) return false;
+    if (p.id === 'grind-line' && onlyGrind && prevType === onlyGrind) return false;
+    if (onlyGrind && grindSlotsCount(p) >= 2 && prevType === onlyGrind) return false;
+    if (onlyGrind && grindSlotsCount(p) >= 1 && prevType === onlyGrind && prevType2 === onlyGrind) return false;
+    if (onlyGrind && grindSlotsCount(p) >= 3) return false;
     if (p.id === 'duck-tunnel' && Object.keys(allHighs).length < 2) return false;
     if (onlyHigh && highSlotsCount(p) >= 2 && prevType === onlyHigh) return false;
     if (onlyHigh && highSlotsCount(p) >= 1 && prevType === onlyHigh && prevType2 === onlyHigh) return false;
@@ -318,24 +275,17 @@ function placePattern(rng, stage, { x, speed, maxSpeed, treat, nextId, activeMix
     return p.items.every((it) => {
       if (it.slot === 'low') return Object.keys(lows).length > 0;
       if (it.slot === 'high') return highKeys.length > 0;
-      if (it.slot === 'bench') return Boolean(pool.bench);
+      if (it.slot === 'grind') return grindKeys.length > 0;
       if (it.slot === 'bigJump') return Object.keys(lows).length > 0 || Boolean(pool.puddle || pool.cucumber);
       return true;
     });
   };
 
-  // Prefer rotating through set pieces by least-used so all 4 appear in a run and never twice in a row.
   const eligibleSetPieces = PATTERNS.filter((p) => p.setPiece && canPlace(p));
   let pattern = null;
   if (eligibleSetPieces.length && (varietyState.busyCount % 2 === 1 || rng() < 0.42)) {
     const counts = varietyState.setPieceCounts || {};
-    eligibleSetPieces.sort((a, b) => {
-      const diff = (counts[a.id] || 0) - (counts[b.id] || 0);
-      if (diff !== 0) return diff;
-      if (a.onlyStraight && !b.onlyStraight) return -1;
-      if (!a.onlyStraight && b.onlyStraight) return 1;
-      return 0;
-    });
+    eligibleSetPieces.sort((a, b) => (counts[a.id] || 0) - (counts[b.id] || 0));
     pattern = eligibleSetPieces[0];
   }
   if (!pattern) {
@@ -357,46 +307,35 @@ function placePattern(rng, stage, { x, speed, maxSpeed, treat, nextId, activeMix
   let endX = x;
   for (const it of pattern.items) {
     const ax = x + it.at * jd;
-    if (it.slot === 'low' || it.slot === 'high' || it.slot === 'bench' || it.slot === 'bigJump') {
+    if (it.slot === 'low' || it.slot === 'high' || it.slot === 'grind' || it.slot === 'bigJump') {
       let weights;
-      if (it.slot === 'bench') weights = { bench: 1 };
+      if (it.slot === 'grind') weights = grindFallback;
       else if (it.slot === 'bigJump') weights = pool.puddle ? { puddle: 1 } : pool.cucumber ? { cucumber: 1 } : lows;
       else if (it.slot === 'high') weights = pattern.id === 'duck-tunnel' ? allHighs : highPool;
       else weights = lows;
-      const type = pickVariedObstacle(rng, weights, varietyState, { trackLane: it.lane, poolDistinctCount });
+      const type = pickVariedObstacle(rng, weights, varietyState, { poolDistinctCount });
       const o = OBSTACLES[type];
       entities.push({
         id: id++,
         kind: 'obstacle',
         type,
-        trackLane: it.lane,
         x: ax,
         y: o.y,
         w: o.w,
         h: o.h,
         lane: o.lane,
+        grind: Boolean(o.grind),
         move: 0,
         bob: Boolean(o.bob),
         warningS: 0,
-        pattern: pattern.id,
-        ...(pattern.id === 'big-jump' ? { hillTop: true } : {})
+        pattern: pattern.id
       });
       endX = Math.max(endX, ax + o.w);
     } else if (it.slot === 'bigArc') {
       for (let k = -2; k <= 2; k++) {
         const tt = (jd / 2 + k * jd * 0.2) / speed;
         const h = Math.max(14, JUMP_V * tt - (GRAVITY / 2) * tt * tt + 16);
-        entities.push({
-          id: id++,
-          kind: 'treat',
-          type: treat,
-          trackLane: it.lane,
-          x: ax + 24 + k * jd * 0.2 - TREAT_W / 2,
-          y: h,
-          w: TREAT_W,
-          h: TREAT_W,
-          pattern: pattern.id
-        });
+        entities.push({ id: id++, kind: 'treat', type: treat, x: ax + 24 + k * jd * 0.2 - TREAT_W / 2, y: h, w: TREAT_W, h: TREAT_W, pattern: pattern.id });
       }
       endX = Math.max(endX, ax + jd * 0.6);
     } else {
@@ -404,9 +343,9 @@ function placePattern(rng, stage, { x, speed, maxSpeed, treat, nextId, activeMix
         if (it.slot === 'arc') {
           const tt = (jd / 2 + k * jd * 0.28) / speed;
           const h = JUMP_V * tt - (GRAVITY / 2) * tt * tt;
-          entities.push({ id: id++, kind: 'treat', type: treat, trackLane: it.lane, x: ax + 26 + k * jd * 0.28 - TREAT_W / 2, y: h + 6, w: TREAT_W, h: TREAT_W });
+          entities.push({ id: id++, kind: 'treat', type: treat, x: ax + 26 + k * jd * 0.28 - TREAT_W / 2, y: h + 6, w: TREAT_W, h: TREAT_W });
         } else {
-          entities.push({ id: id++, kind: 'treat', type: treat, trackLane: it.lane, x: ax + 26 + k * 26 - TREAT_W / 2, y: 2, w: TREAT_W, h: TREAT_W });
+          entities.push({ id: id++, kind: 'treat', type: treat, x: ax + 26 + k * 26 - TREAT_W / 2, y: 2, w: TREAT_W, h: TREAT_W });
         }
       }
       endX = Math.max(endX, ax + 60);
@@ -415,7 +354,6 @@ function placePattern(rng, stage, { x, speed, maxSpeed, treat, nextId, activeMix
   return { entities, nextId: id, endX, pattern: pattern.id };
 }
 
-// Build one chunk of an endless or chase course across 3 lanes. Deterministic per (seed, chunkIndex).
 export function buildChunk(stage, { seed = 1, chunkIndex = 0, startX = 420, nextId = 0, varietyState = null } = {}) {
   const rng = makeRng(hashString(`${seed}:chunk:${chunkIndex}`));
   const treatTypes = COLLECTIBLES[stage.species] || COLLECTIBLES.dog;
@@ -443,14 +381,17 @@ export function buildChunk(stage, { seed = 1, chunkIndex = 0, startX = 420, next
     const poolDistinctCount = Object.keys(pool).length;
     const treat = pick(rng, treatTypes);
 
-    // Every 30-45 s, a 2-3 s treat run across all 3 lanes with no obstacles.
+    // Every 30-45 s, a 2-3 s treat run (low + hop wave) with no obstacles.
     if (!warming && x >= vState.nextTreatRunDist && stage.treatRuns !== false) {
       const secs = 2.0 + rng() * 1.0;
       const span = speed * secs;
-      for (let tx = x; tx <= x + span; tx += 95) {
-        for (const lane of LANES) {
-          entities.push({ id: id++, kind: 'treat', type: treat, trackLane: lane, x: tx, y: 4, w: TREAT_W, h: TREAT_W, treatRun: true });
+      let wave = 0;
+      for (let tx = x; tx <= x + span; tx += 75) {
+        entities.push({ id: id++, kind: 'treat', type: treat, x: tx, y: 4, w: TREAT_W, h: TREAT_W, treatRun: true });
+        if (wave % 2 === 1) {
+          entities.push({ id: id++, kind: 'treat', type: treat, x: tx, y: 52, w: TREAT_W, h: TREAT_W, treatRun: true });
         }
+        wave += 1;
       }
       vState.nextTreatRunDist = x + span + speed * (30 + rng() * 15);
       vState.busyCount = 0;
@@ -458,25 +399,23 @@ export function buildChunk(stage, { seed = 1, chunkIndex = 0, startX = 420, next
       continue;
     }
 
-    // After each busy patch, a 1.5-2.5 s breather stretch: no obstacles, just a curving line of treats.
+    // After each busy patch, a 1.5-2.5 s breather stretch of wave treats with no obstacles.
     if (!warming && vState.busyCount >= 3) {
       const secs = 1.5 + rng() * 1.0;
       const span = speed * secs;
       const count = 7;
-      const dir = rng() < 0.5 ? 1 : -1;
       for (let i = 0; i < count; i++) {
         const u = i / (count - 1);
-        const lane = dir * Math.round(Math.sin(u * Math.PI) * 1);
-        entities.push({ id: id++, kind: 'treat', type: treat, trackLane: lane, x: x + u * span, y: 4, w: TREAT_W, h: TREAT_W, breather: true });
+        const y = Math.round(4 + Math.sin(u * Math.PI) * 56);
+        entities.push({ id: id++, kind: 'treat', type: treat, x: x + u * span, y, w: TREAT_W, h: TREAT_W, breather: true });
       }
       vState.busyCount = 0;
       x += span + jumpDistance(speed) * 0.65;
       continue;
     }
 
-    // After the warm-up, often a hand-made pattern or set piece instead of a random row.
     if (!warming && rng() < PATTERN_CHANCE) {
-      const placed = placePattern(rng, stage, { x, speed, maxSpeed, treat, nextId: id, activeMix: pool, seed, varietyState: vState });
+      const placed = placePattern(rng, stage, { x, speed, maxSpeed, treat, nextId: id, activeMix: pool, varietyState: vState });
       if (placed) {
         entities.push(...placed.entities);
         id = placed.nextId;
@@ -486,41 +425,38 @@ export function buildChunk(stage, { seed = 1, chunkIndex = 0, startX = 420, next
       }
     }
 
-    const laneIdx = pick(rng, LANES);
-    const type = pickVariedObstacle(rng, pool, vState, { trackLane: laneIdx, poolDistinctCount });
+    const type = pickVariedObstacle(rng, pool, vState, { poolDistinctCount });
     const o = OBSTACLES[type];
-    const blocked = new Set([laneIdx]);
-    entities.push({ id: id++, kind: 'obstacle', type, trackLane: laneIdx, x, y: o.y, w: o.w, h: o.h, lane: o.lane, move: o.move, bob: Boolean(o.bob), warningS: o.warningS || 0 });
-
-    // 40% chance to spawn a second obstacle side-by-side in another lane, always leaving at least one lane open.
-    if (!warming && rng() < 0.4) {
-      const otherLanes = LANES.filter((l) => l !== laneIdx);
-      const secondLane = pick(rng, otherLanes);
-      const type2 = pickVariedObstacle(rng, pool, vState, { trackLane: secondLane, poolDistinctCount });
-      const o2 = OBSTACLES[type2];
-      blocked.add(secondLane);
-      entities.push({ id: id++, kind: 'obstacle', type: type2, trackLane: secondLane, x, y: o2.y, w: o2.w, h: o2.h, lane: o2.lane, move: o2.move, bob: Boolean(o2.bob), warningS: o2.warningS || 0 });
-    }
-    const openLanes = LANES.filter((l) => !blocked.has(l));
+    entities.push({
+      id: id++,
+      kind: 'obstacle',
+      type,
+      x,
+      y: o.y,
+      w: o.w,
+      h: o.h,
+      lane: o.lane,
+      grind: Boolean(o.grind),
+      move: o.move,
+      bob: Boolean(o.bob),
+      warningS: o.warningS || 0
+    });
 
     if (rng() < 0.8 || warming) {
       const jd = jumpDistance(speed);
       const centre = x + o.w / 2;
-      const guideOpen = openLanes.length && rng() < 0.5;
-      const treatLane = guideOpen ? pick(rng, openLanes) : laneIdx;
       for (let k = -1; k <= 1; k++) {
-        if (!guideOpen && o.lane === 'low') {
+        if (o.lane === 'low') {
           const tt = (jd / 2 + k * jd * 0.28) / speed;
           const h = JUMP_V * tt - (GRAVITY / 2) * tt * tt;
-          entities.push({ id: id++, kind: 'treat', type: treat, trackLane: treatLane, x: centre + k * jd * 0.28 - TREAT_W / 2, y: h + 6, w: TREAT_W, h: TREAT_W });
+          entities.push({ id: id++, kind: 'treat', type: treat, x: centre + k * jd * 0.28 - TREAT_W / 2, y: h + 6, w: TREAT_W, h: TREAT_W });
         } else {
-          entities.push({ id: id++, kind: 'treat', type: treat, trackLane: treatLane, x: centre + k * 26 - TREAT_W / 2, y: 2, w: TREAT_W, h: TREAT_W });
+          entities.push({ id: id++, kind: 'treat', type: treat, x: centre + k * 26 - TREAT_W / 2, y: 2, w: TREAT_W, h: TREAT_W });
         }
       }
     }
 
     let pair = 0;
-    // Obstacle combos in endless and chase: either a close high+low double-jump pair, or a jump-then-duck pair.
     if (warming) {
       // one obstacle at a time
     } else if (stage.doubleJumpCombo && rng() < stage.doubleJumpCombo && (chunkIndex > 0 || x > 650)) {
@@ -528,22 +464,20 @@ export function buildChunk(stage, { seed = 1, chunkIndex = 0, startX = 420, next
       const highMix = Object.fromEntries(Object.entries(pool).filter(([k]) => OBSTACLES[k]?.lane === 'high' && !OBSTACLES[k].move));
       const pairMix = o.lane === 'high' && Object.keys(lowMix).length ? lowMix : Object.keys(highMix).length ? highMix : lowMix;
       if (Object.keys(pairMix).length) {
-        const pairLane = pick(rng, LANES);
-        const t2 = pickVariedObstacle(rng, pairMix, vState, { trackLane: pairLane, poolDistinctCount });
+        const t2 = pickVariedObstacle(rng, pairMix, vState, { poolDistinctCount });
         const o2 = OBSTACLES[t2];
         const x2 = x + o.w + Math.round(jumpDistance(speed) * 0.62);
-        entities.push({ id: id++, kind: 'obstacle', type: t2, trackLane: pairLane, x: x2, y: o2.y, w: o2.w, h: o2.h, lane: o2.lane, move: 0, doubleJumpPair: true });
-        entities.push({ id: id++, kind: 'treat', type: treat, trackLane: pairLane, x: x2 + o2.w / 2 - TREAT_W / 2, y: 88, w: TREAT_W, h: TREAT_W });
+        entities.push({ id: id++, kind: 'obstacle', type: t2, x: x2, y: o2.y, w: o2.w, h: o2.h, lane: o2.lane, grind: Boolean(o2.grind), move: 0, doubleJumpPair: true });
+        entities.push({ id: id++, kind: 'treat', type: treat, x: x2 + o2.w / 2 - TREAT_W / 2, y: 88, w: TREAT_W, h: TREAT_W });
         pair = x2 + o2.w - (x + o.w);
       }
     } else if (stage.combo && rng() < stage.combo && (chunkIndex > 0 || x > 900)) {
       const otherMix = Object.fromEntries(Object.entries(pool).filter(([k]) => OBSTACLES[k]?.lane !== o.lane && !OBSTACLES[k].move));
       if (Object.keys(otherMix).length) {
-        const pairLane = pick(rng, LANES);
-        const t2 = pickVariedObstacle(rng, otherMix, vState, { trackLane: pairLane, poolDistinctCount });
+        const t2 = pickVariedObstacle(rng, otherMix, vState, { poolDistinctCount });
         const o2 = OBSTACLES[t2];
         const x2 = x + o.w + jumpDistance(speed) * (o.lane === 'low' ? 1 : 0.5) + speed * 0.34;
-        entities.push({ id: id++, kind: 'obstacle', type: t2, trackLane: pairLane, x: x2, y: o2.y, w: o2.w, h: o2.h, lane: o2.lane, move: 0 });
+        entities.push({ id: id++, kind: 'obstacle', type: t2, x: x2, y: o2.y, w: o2.w, h: o2.h, lane: o2.lane, grind: Boolean(o2.grind), move: 0 });
         pair = x2 + o2.w - (x + o.w);
       }
     }
@@ -554,14 +488,13 @@ export function buildChunk(stage, { seed = 1, chunkIndex = 0, startX = 420, next
     const mid = x + o.w + gap / 2;
 
     if (rng() < 0.55) {
-      const rowLane = pick(rng, LANES);
       for (let k = 0; k < 3; k++) {
-        entities.push({ id: id++, kind: 'treat', type: treat, trackLane: rowLane, x: mid - 40 + k * 28, y: 2, w: TREAT_W, h: TREAT_W });
+        entities.push({ id: id++, kind: 'treat', type: treat, x: mid - 40 + k * 28, y: 2, w: TREAT_W, h: TREAT_W });
       }
     }
     if (!powerPlaced && stage.powerUps?.length && x - startX >= CHUNK_LENGTH * 0.45 && rng() < 0.65) {
       powerPlaced = true;
-      entities.push({ id: id++, kind: 'power', type: pick(rng, stage.powerUps), trackLane: pick(rng, LANES), x: mid + 50, y: 46, w: POWER_W, h: POWER_W });
+      entities.push({ id: id++, kind: 'power', type: pick(rng, stage.powerUps), x: mid + 50, y: 46, w: POWER_W, h: POWER_W });
     }
     x += o.w + gap;
   }
@@ -601,10 +534,8 @@ export function multiplierFor(combo = 0) {
   return m;
 }
 
-// Points for picking up treats now: banked at the current multiplier.
 export const treatPointsFor = (value = 1, multiplier = 1) => value * TREAT_POINTS * multiplier;
 
-// Endless and chase score: distance points + banked treat points.
 export function modeScore({ dist = 0, distance, treatPoints = 0 } = {}) {
   const d = distance != null ? distance : dist;
   return Math.max(0, Math.floor(d / DIST_PER_POINT) + Math.floor(treatPoints));
@@ -629,11 +560,14 @@ export function stepChaseGap(gap, dt, { hits = 0, treats = 0, cleanStreak = fals
 export function newRun(stage, { seed = 1, startPowerUps = [], reduceMotion = false, firstRun = false } = {}) {
   const isChunked = Boolean(stage.endless || stage.chase);
   const level = isChunked ? { entities: [], length: Infinity, totalTreats: 0 } : buildLevel(stage, seed);
+  const initialPlace = isChunked ? placeAtDist(0) : (stage.theme || VISIBLE_PLACES[0]);
   let run = {
     stage: {
       id: stage.id,
       mode: stage.mode || (stage.daily ? 'daily' : stage.endless ? 'endless' : stage.chase ? 'chase' : 'stage'),
       species: stage.species || 'dog',
+      theme: stage.theme || initialPlace,
+      nameKey: stage.nameKey || `game.place.${initialPlace}`,
       speed: stage.speed,
       ramp: stage.ramp,
       maxSpeed: stage.maxSpeed || ENDLESS_MAX_SPEED,
@@ -653,8 +587,8 @@ export function newRun(stage, { seed = 1, startPowerUps = [], reduceMotion = fal
     seed,
     firstRun: Boolean(firstRun),
     warmupDist: isChunked || stage.index === 0 ? warmupDist(stage) : 0,
-    place: isChunked ? placeAtDist(0) : (stage.theme || 'garden'),
-    placesReached: [isChunked ? placeAtDist(0) : (stage.theme || 'garden')],
+    place: initialPlace,
+    placesReached: [initialPlace],
     varietyState: makeVarietyState(),
     t: 0,
     dist: 0,
@@ -670,19 +604,9 @@ export function newRun(stage, { seed = 1, startPowerUps = [], reduceMotion = fal
     player: {
       height: 0,
       vy: 0,
-      xOffset: 0,
-      vx: 0,
-      trackLane: 0,
-      targetLane: 0,
-      lanePos: 0,
-      laneFrom: 0,
-      laneT: null,
-      laneHoldTimer: 0,
       justJumpedT: null,
       justLandedT: null,
       fastFall: false,
-      prevLeft: false,
-      prevRight: false,
       ducking: false,
       duckTimer: 0,
       jumpBuffer: 0,
@@ -728,9 +652,6 @@ export function applyPowerUp(run, type) {
   return { ...run, power, powerUpsUsed: run.powerUpsUsed + 1 };
 }
 
-// Current running speed: the stage ramps up toward the end (capped in endless
-// and chase modes so it stays playable); a speed boost is faster; a hit slows
-// the pet briefly; reduce-motion runs a little slower.
 export function currentSpeed(run) {
   let v;
   if (run.stage.endless || run.stage.chase) {
@@ -747,7 +668,7 @@ export function currentSpeed(run) {
   return v * run.speedScale;
 }
 
-// input: { jump, duck, swipeDuck, left, right, laneLeft, laneRight }
+// input: { jump, duck, swipeDuck }
 export function step(run, dt, input = {}) {
   if (run.done) return run;
   dt = Math.min(Math.max(dt, 0), 1 / 20);
@@ -757,7 +678,6 @@ export function step(run, dt, input = {}) {
   const power = { ...run.power };
   let { treats, tricks = 0, collected, combo = 0, maxCombo = 0, multiplier = 1, treatPoints = 0, hits, jumps = 0, nearMissTimer = 0, invuln, slow, hearts, cleanTime = 0, lastHitObstacle = null } = run;
 
-  // timers
   const prevSpeed = power.speed || 0;
   for (const k of Object.keys(POWER_DURATION)) power[k] = Math.max(0, power[k] - dt);
   invuln = Math.max(0, invuln - dt);
@@ -767,59 +687,10 @@ export function step(run, dt, input = {}) {
   slow = Math.max(0, slow - dt);
   nearMissTimer = Math.max(0, nearMissTimer - dt);
 
-  // 3-lane Left / Right switching
-  const leftEdge = Boolean(input.laneLeft) || (Boolean(input.left) && !player.prevLeft);
-  const rightEdge = Boolean(input.laneRight) || (Boolean(input.right) && !player.prevRight);
-  player.prevLeft = Boolean(input.left);
-  player.prevRight = Boolean(input.right);
-
-  // A new target starts a fresh ease from wherever the pet is now, so a second
-  // swipe mid-move carries on smoothly (no snap back).
-  const retarget = (lane) => {
-    const next = Math.max(-1, Math.min(1, lane));
-    if (next === (player.targetLane ?? 0)) return;
-    player.targetLane = next;
-    player.laneFrom = player.lanePos ?? 0;
-    player.laneT = 0;
-  };
-  if (leftEdge && !rightEdge) {
-    retarget((player.targetLane ?? 0) - 1);
-    player.laneHoldTimer = 0.22;
-  } else if (rightEdge && !leftEdge) {
-    retarget((player.targetLane ?? 0) + 1);
-    player.laneHoldTimer = 0.22;
-  } else if ((input.left || input.right) && !(input.left && input.right)) {
-    player.laneHoldTimer = Math.max(0, (player.laneHoldTimer || 0) - dt);
-    if (player.laneHoldTimer <= 0) {
-      if (input.left) retarget((player.targetLane ?? 0) - 1);
-      if (input.right) retarget((player.targetLane ?? 0) + 1);
-      player.laneHoldTimer = 0.22;
-    }
-  } else {
-    player.laneHoldTimer = 0;
-  }
-
-  const targetLane = player.targetLane ?? 0;
-  const prevLanePos = player.lanePos ?? 0;
-  if (player.laneT != null) {
-    player.laneT += dt;
-    const from = player.laneFrom ?? prevLanePos;
-    player.lanePos = player.laneT >= LANE_EASE_S ? targetLane : from + (targetLane - from) * laneEase(player.laneT / LANE_EASE_S);
-    if (player.lanePos === targetLane) player.laneT = player.laneT >= LANE_EASE_S + 0.2 ? null : player.laneT;
-  } else {
-    player.lanePos = targetLane;
-  }
-  player.trackLane = Math.round(player.lanePos);
-  player.vx = dt > 0 ? (player.lanePos - prevLanePos) / dt : 0;
-  player.xOffset = player.lanePos * 34;
-
-  // pet vertical movement
   if (input.swipeDuck) player.duckTimer = SWIPE_DUCK_S;
   else player.duckTimer = Math.max(0, player.duckTimer - dt);
   const wantDuck = Boolean(input.duck) || player.duckTimer > 0;
 
-  // Check if the pet is just about to land on this frame, so a pre-landing tap
-  // buffers a full ground jump instead of consuming the air double-jump.
   const nextVy = player.vy - GRAVITY * dt * (wantDuck ? 2.2 : player.doubleJumped && player.vy < 0 ? 1.35 : 1.0);
   const landsThisStep = player.height > 0 && player.height + nextVy * dt <= 0;
 
@@ -850,7 +721,6 @@ export function step(run, dt, input = {}) {
     player.spinT += dt;
   }
   if (player.height > 0 || player.vy > 0) {
-    // Ducking or double-jump descent applies snappier gravity so jumps feel crisp, not floaty.
     const fallMult = wantDuck ? 2.2 : player.doubleJumped && player.vy < 0 ? 1.35 : 1.0;
     player.vy -= GRAVITY * dt * fallMult;
     player.height = Math.min(MAX_JUMP_HEIGHT, Math.max(0, player.height + player.vy * dt));
@@ -877,7 +747,6 @@ export function step(run, dt, input = {}) {
   const dist = run.dist + speed * dt;
   const t = run.t + dt;
 
-  // entities near the pet
   const entities = run.entities;
   let cursor = run.cursor;
   while (cursor < entities.length && entities[cursor].x + entities[cursor].w < dist - PLAYER_X - 40) cursor++;
@@ -893,10 +762,6 @@ export function step(run, dt, input = {}) {
       e = { ...e, x: e.x - e.move * dt };
       changed.set(i, e);
     }
-    const entityLane = e.trackLane ?? 0;
-    const laneDist = e.trackLane == null ? 0 : Math.abs((player.lanePos ?? 0) - entityLane);
-    const inObstacleLane = laneDist < 0.55;
-    const inPickupLane = laneDist < 0.68 || power.magnet > 0 || power.speed > 0;
 
     if (e.kind === 'treat' && (power.magnet > 0 || power.speed > 0)) {
       const dx = dist + PLAYER_W / 2 - (e.x + e.w / 2);
@@ -904,13 +769,12 @@ export function step(run, dt, input = {}) {
       const d = Math.hypot(dx, dy);
       if (d < MAGNET_RANGE && d > 1) {
         const k = Math.min(1, (MAGNET_PULL * dt) / d);
-        const pullLane = entityLane + ((player.lanePos ?? 0) - entityLane) * Math.min(1, dt * 8);
-        e = { ...e, x: e.x + dx * k, y: e.y + dy * k, trackLane: pullLane };
+        e = { ...e, x: e.x + dx * k, y: e.y + dy * k };
         changed.set(i, e);
       }
     }
     if (e.kind === 'obstacle' && !e.hit && !e.nearMissed && e.x + e.w < dist + 2 && e.x + e.w >= dist - 14) {
-      if ((inObstacleLane && (player.height > 0 || player.ducking)) || (!inObstacleLane && laneDist < 1.15)) {
+      if (player.height > 0 || player.ducking) {
         changed.set(i, { ...e, nearMissed: true });
         nearMissTimer = 0.22;
         events.push('nearMiss');
@@ -918,7 +782,6 @@ export function step(run, dt, input = {}) {
     }
     if (!overlaps(pBox, entityBox(e))) continue;
     if (e.kind === 'treat') {
-      if (!inPickupLane) continue;
       const value = power.double > 0 ? 2 : 1;
       treats += value;
       collected += 1;
@@ -930,13 +793,11 @@ export function step(run, dt, input = {}) {
       changed.set(i, { ...e, gone: true });
       events.push('collect');
     } else if (e.kind === 'power') {
-      if (!inPickupLane) continue;
       changed.set(i, { ...e, gone: true });
       if (e.type === 'shield') power.shield = true;
       else power[e.type] = Math.max(power[e.type], POWER_DURATION[e.type]);
       events.push('power');
     } else if (e.kind === 'obstacle' && !e.hit) {
-      if (!inObstacleLane) continue;
       if (e.type === 'puddle' && player.height <= 4) {
         events.push('splash');
       }
@@ -949,8 +810,8 @@ export function step(run, dt, input = {}) {
         }
         continue;
       }
-      // Skateboard forgiveness: coming down onto something low from a jump
-      // grinds over it with a little hop instead of a bump.
+      // Skateboard grind: coming down onto a low/grindable obstacle from a jump
+      // grinds over it with a hop instead of a bump.
       if ((OBSTACLES[e.type]?.lane || e.lane) === 'low' && player.height > 0 && player.vy <= 0 && player.height >= e.y + e.h * GRIND_MIN) {
         changed.set(i, { ...e, hit: true, grinded: true });
         player.height = Math.max(player.height, e.y + e.h);
@@ -1002,13 +863,12 @@ export function step(run, dt, input = {}) {
 
   const score = modeScore({ dist, treatPoints });
   const nextPlace = run.stage.endless || run.stage.chase ? placeAtDist(dist) : run.place;
-  let placesReached = run.placesReached || [run.place || 'garden'];
+  let placesReached = run.placesReached || [run.place || VISIBLE_PLACES[0]];
   if (nextPlace && nextPlace !== run.place) {
     events.push('placeChange');
     if (!placesReached.includes(nextPlace)) placesReached = [...placesReached, nextPlace];
   }
 
-  // Out of hearts: the stage is lost (treats picked up are kept). Endless ends on hearts <= 0; Chase ends when caught.
   const outOfHearts = !run.stage.chase && hearts <= 0;
   let done = false;
   if (run.stage.chase) done = caught;
@@ -1062,8 +922,6 @@ export function step(run, dt, input = {}) {
   return nextRun;
 }
 
-// Continue once per Endless or Chase run after running out of hearts or getting caught,
-// and only if the run lasted at least 15 seconds.
 export function canContinueRun(run) {
   if (!run || !run.done || run.continued || run.continueOffered) return false;
   if (Number(run.t || 0) < CONTINUE_MIN_SECONDS) return false;
@@ -1074,9 +932,6 @@ export function continueRun(run) {
   if (!canContinueRun(run)) return run;
   const player = {
     ...run.player,
-    laneHoldTimer: 0,
-    prevLeft: false,
-    prevRight: false,
     ducking: false,
     duckTimer: 0,
     jumpBuffer: 0
@@ -1109,23 +964,19 @@ export function continueRun(run) {
   };
 }
 
-// Entities to draw this frame, with their position on screen.
+// Entities to draw this frame, with their side-view screen coordinates.
 export function visible(run) {
   const out = [];
   for (let i = run.cursor; i < run.entities.length; i++) {
     const e = run.entities[i];
     const sx = e.x - run.dist + PLAYER_X;
     if (sx > VIEW_W + 140) break;
-    if (e.gone || sx + e.w < -60) continue;
+    if (e.gone || sx + e.w < -80) continue;
     out.push({ ...e, sx, sy: GROUND - e.y - e.h });
   }
   return out;
 }
 
-// --- results ----------------------------------------------------------------
-
-// 1 star for reaching the goal, 2 for most of the treats with at most two
-// bumps, 3 for nearly all the treats without a single bump.
 export function starsFor({ collected, totalTreats, hits }) {
   const ratio = totalTreats > 0 ? collected / totalTreats : 1;
   if (ratio >= 0.85 && hits === 0) return 3;
@@ -1133,7 +984,6 @@ export function starsFor({ collected, totalTreats, hits }) {
   return 1;
 }
 
-// Daily run score: treats count most, distance a little, bumps cost a bit.
 export function scoreFor({ treats, dist, hits }) {
   return Math.max(0, treats * 10 + Math.floor(dist / 25) - hits * 15);
 }
@@ -1146,8 +996,9 @@ export function resultOf(run) {
   const endCause = run.caught ? 'caught' : run.lastHitObstacle || (run.failed ? 'hit' : 'goal');
   return {
     stageId: run.stage.id,
-    theme: run.stage.theme || 'garden',
-    nameKey: run.stage.nameKey || 'game.place.garden',
+    theme: run.stage.theme || VISIBLE_PLACES[0],
+    place: run.place || run.stage.theme || VISIBLE_PLACES[0],
+    nameKey: run.stage.nameKey || `game.place.${VISIBLE_PLACES[0]}`,
     species: run.stage.species || 'dog',
     mode: run.stage.mode || (run.stage.daily ? 'daily' : 'stage'),
     daily: Boolean(run.stage.daily),

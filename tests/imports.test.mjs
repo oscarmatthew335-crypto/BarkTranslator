@@ -4,8 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function walk(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -59,5 +60,5 @@ test('named imports from our own files all exist', () => {
 test('the end card names the place without the stages PLACES list', () => {
   const src = fs.readFileSync(path.join(ROOT, 'src/components/game/PlayTab.js'), 'utf8');
   assert.equal(/PLACES\[/.test(src), false);
-  assert.ok((src.match(/placeName\(t, screen\.stage\?\.theme\)/g) || []).length >= 3);
+  assert.ok((src.match(/placeName\(t,/g) || []).length >= 3);
 });

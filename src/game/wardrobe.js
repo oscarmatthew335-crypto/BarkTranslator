@@ -61,6 +61,70 @@ export const defaultBoard = (pet) => (pet?.species === 'cat' ? 'board-coral' : '
 export const getItem = (id) => ITEMS.find((i) => i.id === id) || null;
 export const getColour = (id) => BODY_COLOURS.find((c) => c.id === id) || BODY_COLOURS[0];
 
+// Prices for unlockable side-scroller pets (in treats); editable in one place.
+export const PET_PRICES = {
+  tier1: 300,
+  tier2: 600,
+  tier3: 900
+};
+
+// Side-scroller pets per species (v4.0). The first breed is free; 3 unlock with
+// treats; Gold stays paid under the existing `char_gold` product id.
+export const SIDE_PETS = [
+  { id: 'dog_golden', species: 'dog', nameKey: 'game.pet.dog_golden', price: 0, productId: null },
+  { id: 'dog_dalmatian', species: 'dog', nameKey: 'game.pet.dog_dalmatian', price: PET_PRICES.tier1, productId: null },
+  { id: 'dog_tan_cream', species: 'dog', nameKey: 'game.pet.dog_tan_cream', price: PET_PRICES.tier2, productId: null },
+  { id: 'dog_black_lab', species: 'dog', nameKey: 'game.pet.dog_black_lab', price: PET_PRICES.tier3, productId: null },
+  { id: 'dog_gold', species: 'dog', nameKey: 'game.pet.dog_gold', price: null, productId: 'char_gold', characterId: 'char-gold' },
+
+  { id: 'cat_grey_tabby', species: 'cat', nameKey: 'game.pet.cat_grey_tabby', price: 0, productId: null },
+  { id: 'cat_ginger_tabby', species: 'cat', nameKey: 'game.pet.cat_ginger_tabby', price: PET_PRICES.tier1, productId: null },
+  { id: 'cat_calico', species: 'cat', nameKey: 'game.pet.cat_calico', price: PET_PRICES.tier2, productId: null },
+  { id: 'cat_tuxedo', species: 'cat', nameKey: 'game.pet.cat_tuxedo', price: PET_PRICES.tier3, productId: null },
+  { id: 'cat_gold', species: 'cat', nameKey: 'game.pet.cat_gold', price: null, productId: 'char_gold', characterId: 'char-gold' }
+];
+
+const COLOUR_TO_SIDE_PET = {
+  dog: {
+    golden: 'dog_golden',
+    cream: 'dog_tan_cream',
+    brown: 'dog_tan_cream',
+    black: 'dog_black_lab',
+    grey: 'dog_golden',
+    ginger: 'dog_golden',
+    white: 'dog_dalmatian',
+    spotty: 'dog_dalmatian'
+  },
+  cat: {
+    golden: 'cat_ginger_tabby',
+    cream: 'cat_ginger_tabby',
+    brown: 'cat_ginger_tabby',
+    black: 'cat_tuxedo',
+    grey: 'cat_grey_tabby',
+    ginger: 'cat_ginger_tabby',
+    white: 'cat_calico',
+    spotty: 'cat_calico'
+  }
+};
+
+export const RETIRED_CHARACTER_PRICES = {
+  'char-cyber': 1500,
+  'char-royal': 1200,
+  'char-astro': 2000,
+  'char-ninja': 1800,
+  'char-zebra': 900
+};
+
+export const petsForSpecies = (species) => SIDE_PETS.filter((p) => p.species === (species === 'cat' ? 'cat' : 'dog'));
+export const getSidePet = (id) => SIDE_PETS.find((p) => p.id === id) || null;
+export const freeSidePetFor = (species) => (species === 'cat' ? 'cat_grey_tabby' : 'dog_golden');
+export const goldSidePetFor = (species) => (species === 'cat' ? 'cat_gold' : 'dog_gold');
+
+export function defaultSidePetForColour(species, colourId) {
+  const sp = species === 'cat' ? 'cat' : 'dog';
+  return COLOUR_TO_SIDE_PET[sp][colourId] || freeSidePetFor(sp);
+}
+
 // A starting colour that fits the breed when it's obvious, else golden (dogs)
 // or grey (cats).
 const BREED_COLOUR = { boerboel: 'golden', gsd: 'brown', golden: 'golden', frenchie: 'cream', staffie: 'grey', dachshund: 'brown', chihuahua: 'cream' };
@@ -70,34 +134,147 @@ export function defaultColour(pet) {
 }
 
 export function emptyWardrobe(pet) {
+  const sp = pet?.species === 'cat' ? 'cat' : 'dog';
+  const starter = freeSidePetFor(sp);
   return {
     colour: defaultColour(pet),
     owned: ['board-coral', 'board-ocean'],
     equipped: { board: defaultBoard(pet) },
     ownedCharacters: [],
     activeCharacter: null,
-    boardsV1: true
+    ownedPets: [starter],
+    activePet: starter,
+    boardsV1: true,
+    sidePetsV1: true
   };
 }
 
-// Old saves: give the two free boards, put one on, and pay back the treats
-// spent on hats, glasses, neckwear and collars (no longer shown). Runs once:
-// the result carries boardsV1. Returns { wardrobe, refund }.
-export function migrateWardrobe(wardrobe, pet) {
-  if (!wardrobe || wardrobe.boardsV1) return { wardrobe, refund: 0 };
-  const owned = Array.isArray(wardrobe.owned) ? wardrobe.owned : [];
-  let refund = 0;
-  for (const id of owned) {
-    const item = getItem(id);
-    if (isRetired(item) && !item.streakOnly) refund += item.price || 0;
+export function isSidePetOwned(wardrobe, petId) {
+  const info = getSidePet(petId);
+  if (!info) return false;
+  if (info.price === 0) return true;
+  if (info.productId === 'char_gold' && Array.isArray(wardrobe?.ownedCharacters) && wardrobe.ownedCharacters.includes('char-gold')) {
+    return true;
   }
-  const kept = owned.filter((id) => !isRetired(getItem(id)));
-  const hadChamp = owned.includes('bandana-champ');
-  const nextOwned = [...new Set([...kept, 'board-coral', 'board-ocean', ...(hadChamp ? ['board-gold'] : [])])];
+  return Array.isArray(wardrobe?.ownedPets) && wardrobe.ownedPets.includes(petId);
+}
+
+export function canBuySidePet(wardrobe, bank, petId) {
+  const info = getSidePet(petId);
+  if (!info || info.productId || info.price == null || info.price <= 0) return false;
+  if (isSidePetOwned(wardrobe, petId)) return false;
+  return Number(bank || 0) >= info.price;
+}
+
+export function unlockGoldPet(wardrobe, species = 'dog', { equip = false } = {}) {
+  const sp = species === 'cat' ? 'cat' : 'dog';
+  const ownedChars = Array.isArray(wardrobe?.ownedCharacters) ? wardrobe.ownedCharacters : [];
+  const nextChars = ownedChars.includes('char-gold') ? ownedChars : [...ownedChars, 'char-gold'];
+  const ownedPets = Array.isArray(wardrobe?.ownedPets) ? wardrobe.ownedPets : [freeSidePetFor(sp)];
+  const nextPets = [...new Set([...ownedPets, 'dog_gold', 'cat_gold'])];
+  const goldId = goldSidePetFor(sp);
   return {
-    wardrobe: { ...wardrobe, owned: nextOwned, equipped: { board: hadChamp ? 'board-gold' : defaultBoard(pet) }, boardsV1: true },
-    refund
+    ...wardrobe,
+    ownedCharacters: nextChars,
+    ownedPets: nextPets,
+    activeCharacter: equip ? 'char-gold' : wardrobe?.activeCharacter ?? null,
+    activePet: equip ? goldId : wardrobe?.activePet || freeSidePetFor(sp)
   };
+}
+
+export function buySidePet(wardrobe, bank, petId) {
+  if (!canBuySidePet(wardrobe, bank, petId)) return { wardrobe, bank };
+  const info = getSidePet(petId);
+  const ownedPets = Array.isArray(wardrobe?.ownedPets) ? wardrobe.ownedPets : [];
+  const nextOwned = ownedPets.includes(petId) ? ownedPets : [...ownedPets, petId];
+  return {
+    wardrobe: { ...wardrobe, ownedPets: nextOwned, activePet: petId },
+    bank: Number(bank || 0) - info.price
+  };
+}
+
+export function selectSidePet(wardrobe, petId) {
+  const info = getSidePet(petId);
+  if (!info || !isSidePetOwned(wardrobe, petId)) return wardrobe;
+  return {
+    ...wardrobe,
+    activePet: petId,
+    activeCharacter: info.productId === 'char_gold' ? 'char-gold' : null
+  };
+}
+
+// Migrates saved wardrobes through boardsV1 (retired hats/glasses/neck/collars)
+// and sidePetsV1 (retired 3-lane boards and character skins refunded to treats
+// once, plus default side-scroller breed mapped from saved body colour).
+// Free and streak items refund nothing. Gold ownership transfers to dog_gold & cat_gold.
+export function migrateWardrobe(wardrobe, pet) {
+  if (!wardrobe) return { wardrobe: emptyWardrobe(pet), refund: 0 };
+  if (wardrobe.boardsV1 && wardrobe.sidePetsV1) return { wardrobe, refund: 0 };
+
+  let current = { ...wardrobe };
+  let refund = 0;
+
+  if (!current.boardsV1) {
+    const owned = Array.isArray(current.owned) ? current.owned : [];
+    for (const id of owned) {
+      const item = getItem(id);
+      if (isRetired(item) && !item.streakOnly) refund += item.price || 0;
+    }
+    const kept = owned.filter((id) => !isRetired(getItem(id)));
+    const hadChamp = owned.includes('bandana-champ');
+    const nextOwned = [...new Set([...kept, 'board-coral', 'board-ocean', ...(hadChamp ? ['board-gold'] : [])])];
+    current = {
+      ...current,
+      owned: nextOwned,
+      equipped: { board: hadChamp ? 'board-gold' : defaultBoard(pet) },
+      boardsV1: true
+    };
+  }
+
+  if (!current.sidePetsV1) {
+    const ownedItems = Array.isArray(current.owned) ? current.owned : [];
+    for (const id of ownedItems) {
+      const item = getItem(id);
+      if (item && item.slot === 'board' && !item.streakOnly && (item.price || 0) > 0) {
+        refund += item.price;
+      }
+    }
+    const ownedChars = Array.isArray(current.ownedCharacters) ? current.ownedCharacters : [];
+    for (const cid of ownedChars) {
+      if (RETIRED_CHARACTER_PRICES[cid]) {
+        refund += RETIRED_CHARACTER_PRICES[cid];
+      }
+    }
+    const hasGold = ownedChars.includes('char-gold');
+    const sp = pet?.species === 'cat' ? 'cat' : 'dog';
+    const starter = freeSidePetFor(sp);
+    const mapped = defaultSidePetForColour(sp, current.colour);
+    const prevOwnedPets = Array.isArray(current.ownedPets) ? current.ownedPets : [];
+    const nextOwnedPets = [...new Set([
+      starter,
+      mapped,
+      ...prevOwnedPets,
+      ...(hasGold ? ['dog_gold', 'cat_gold'] : [])
+    ])];
+    const nextActive =
+      hasGold && current.activeCharacter === 'char-gold'
+        ? goldSidePetFor(sp)
+        : current.activePet && getSidePet(current.activePet)
+        ? current.activePet
+        : mapped;
+    current = {
+      ...current,
+      owned: ['board-coral', 'board-ocean'],
+      equipped: { board: defaultBoard(pet) },
+      ownedCharacters: hasGold ? ['char-gold'] : [],
+      activeCharacter: hasGold && current.activeCharacter === 'char-gold' ? 'char-gold' : null,
+      ownedPets: nextOwnedPets,
+      activePet: nextActive,
+      sidePetsV1: true
+    };
+  }
+
+  return { wardrobe: current, refund };
 }
 
 export function canBuy(wardrobe, bank, itemId) {

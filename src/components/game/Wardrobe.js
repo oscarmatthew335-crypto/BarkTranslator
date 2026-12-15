@@ -1,42 +1,38 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { C, F, INK_WIDTH, R, SP } from '../../theme';
 import { useI18n } from '../../i18n';
 import { Sticker, StickerButton } from '../ui';
-import { BODY_COLOURS, ITEMS, SLOTS, canBuy } from '../../game/wardrobe';
-import { CHARACTERS, getCharacter, isCharacterOwned, canUnlockCharacter } from '../../game/characters';
+import {
+  petsForSpecies,
+  getSidePet,
+  isSidePetOwned,
+  canBuySidePet,
+  freeSidePetFor,
+  defaultSidePetForColour
+} from '../../game/wardrobe';
 import {
   TREAT_PACKS,
   STARTER_PACK,
   isStarterPackVisible,
   starterPackStrikethrough
 } from '../../game/storeItems';
-import { getStoreProducts, buyProduct, onPurchaseEvent } from '../../game/purchases';
+import { getStoreProducts, buyProduct, restorePremium, onPurchaseEvent } from '../../game/purchases';
 import PetPreview from './PetPreview';
-import { SlotTabIcon, ColourHeadTileSvg, ItemTileSvg } from './WardrobeIcons';
-import { BOARD_ART } from './PetSprite';
-import { Image } from 'react-native';
+import { SlotTabIcon } from './WardrobeIcons';
 
-const SIDE_TABS = ['colour', 'board'];
-const BOTTOM_TABS = ['colour', 'board', 'characters', 'packs'];
-// Characters with painted riding art; the others stay with players who own them.
-const RIDING_CHARS = ['char-gold', 'char-cyber', 'char-zebra'];
-
-// Folder-tab dress-up wardrobe matching the kawaii cartoon style guide.
-// All cosmetic, all earned by playing or via optional treat packs.
+// Unified 4.0 Wardrobe / Skaters picker: 5 breeds for the active species
+// (1 free starter, 3 unlocked with treats, 1 Gold skater via store), plus Treat Packs below.
 export default function Wardrobe({
   pet,
   species,
   wardrobe,
   bank,
   storeState,
-  onColour,
-  onBuy,
-  onWear,
-  onBuyCharacter,
-  onEquipCharacter,
-  onViewCharacter,
-  onTryCharacter,
+  onSelectPet,
+  onBuyPet,
+  onViewPet,
+  onTryPet,
   onBack,
   focusPacks = false
 }) {
@@ -44,15 +40,23 @@ export default function Wardrobe({
   const scrollRef = useRef(null);
   const packsY = useRef(null);
   const didFocus = useRef(false);
-  const [activeTab, setActiveTab] = useState(() => (focusPacks ? 'packs' : 'colour'));
-  const [tryCharId, setTryCharId] = useState(null);
+  const [tryPetId, setTryPetId] = useState(null);
   const [products, setProducts] = useState(() => getStoreProducts());
   const [busySku, setBusySku] = useState(null);
+  const [restoreNote, setRestoreNote] = useState(null);
   const treatEmoji = species.id === 'cat' ? '🐟' : '🦴';
 
+  const roster = useMemo(() => petsForSpecies(pet.species), [pet.species]);
+  const activePetId = useMemo(() => {
+    if (wardrobe?.activePet && getSidePet(wardrobe.activePet)) return wardrobe.activePet;
+    if (wardrobe?.colour) return defaultSidePetForColour(pet.species, wardrobe.colour);
+    return freeSidePetFor(pet.species);
+  }, [wardrobe?.activePet, wardrobe?.colour, pet.species]);
+
   const scrollToPacks = () => {
-    setActiveTab('packs');
-    if (packsY.current != null) scrollRef.current?.scrollTo({ y: Math.max(0, packsY.current - 12), animated: true });
+    if (packsY.current != null) {
+      scrollRef.current?.scrollTo({ y: Math.max(0, packsY.current - 12), animated: true });
+    }
   };
 
   const onPacksLayout = (e) => {
@@ -67,6 +71,9 @@ export default function Wardrobe({
     setProducts(getStoreProducts());
     return onPurchaseEvent((ev) => {
       if (ev?.type === 'products' && ev.products) setProducts(ev.products);
+      if (ev?.type === 'character_granted' || ev?.type === 'character_restored') {
+        setTryPetId(null);
+      }
     });
   }, []);
 
@@ -86,22 +93,27 @@ export default function Wardrobe({
     }
   };
 
-  const previewCharId = tryCharId ?? wardrobe.activeCharacter ?? null;
-  const tryChar = tryCharId ? getCharacter(tryCharId) : null;
-  const tryProduct = tryChar?.productId ? products[tryChar.productId] : null;
-  const tryPlayPrice = tryProduct?.displayPrice || tryProduct?.localizedPrice || tryProduct?.price || null;
-  const tryNeed = tryChar && tryChar.price != null ? Math.max(0, tryChar.price - bank) : 0;
-
-  const tabA11yLabel = (tab) => {
-    if (tab === 'colour') return t('game.wardrobe.colour');
-    if (SLOTS.includes(tab)) return t(`game.wardrobe.slot.${tab}`);
-    if (tab === 'characters') return t('game.char.section');
-    return t('game.store.treatsTitle');
+  const handleRestore = async () => {
+    if (busySku) return;
+    setBusySku('restore');
+    setRestoreNote(null);
+    try {
+      const ok = await restorePremium();
+      setRestoreNote(ok ? t('game.premium.restoredMsg') : t('game.premium.nothingToRestore'));
+    } finally {
+      setBusySku(null);
+    }
   };
+
+  const previewPetId = tryPetId || activePetId;
+  const tryPet = tryPetId ? getSidePet(tryPetId) : null;
+  const tryProduct = tryPet?.productId ? products[tryPet.productId] : null;
+  const tryPlayPrice = tryProduct?.displayPrice || tryProduct?.localizedPrice || tryProduct?.price || null;
+  const tryNeed = tryPet && tryPet.price > 0 ? Math.max(0, tryPet.price - bank) : 0;
 
   return (
     <ScrollView ref={scrollRef} style={s.container} contentContainerStyle={s.content}>
-      {/* Top currency bar + close CTA */}
+      {/* Top currency bar */}
       <View style={s.topBar}>
         <View style={s.currencyPill} accessibilityLabel={t('game.treatsA11y', { n: bank })}>
           <Text style={s.currencyCoin}>🪙</Text>
@@ -114,77 +126,60 @@ export default function Wardrobe({
         </Text>
       </View>
 
-      {/* Floating "Dress up {pet.name}" hero card with left vertical folder tabs & top-right coral Close */}
-      <View style={s.heroStage}>
-        <View style={s.sideTabs}>
-          {SIDE_TABS.map((tab) => {
-            const on = activeTab === tab;
-            return (
-              <Pressable
-                key={tab}
-                onPress={() => setActiveTab(tab)}
-                style={[s.sideTab, on && s.sideTabOn]}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                accessibilityLabel={tabA11yLabel(tab)}
-              >
-                <SlotTabIcon slot={tab} active={on} size={22} />
-              </Pressable>
-            );
-          })}
-        </View>
+      {/* Hero preview card */}
+      <View style={s.heroCardWrap}>
+        <Sticker radius={R.modal} offset={4} color={C.paper} innerStyle={s.heroCard}>
+          <Text style={s.heroTitle} numberOfLines={1} maxFontSizeMultiplier={1.4}>
+            {t('game.wardrobe.title', { petName: pet.name })}
+          </Text>
+          <View style={s.previewBox}>
+            <PetPreview species={pet.species} wardrobe={wardrobe} petId={previewPetId} size={146} />
+          </View>
+          <Text style={s.heroBreed} numberOfLines={1}>
+            {t(getSidePet(previewPetId)?.nameKey || 'game.pet.dog_golden')}
+          </Text>
+          <StickerButton
+            small
+            color={C.butter}
+            label={`+ ${t('game.store.getMore')}`}
+            onPress={scrollToPacks}
+          />
+        </Sticker>
 
-        <View style={s.heroCardWrap}>
-          <Sticker radius={R.modal} offset={4} color={C.paper} innerStyle={s.heroCard}>
-            <Text style={s.heroTitle} numberOfLines={1} maxFontSizeMultiplier={1.4}>
-              {t('game.wardrobe.title', { petName: pet.name })}
-            </Text>
-            <View style={s.previewBox}>
-              <PetPreview species={pet.species} wardrobe={wardrobe} character={previewCharId} size={146} />
-            </View>
-            <StickerButton
-              small
-              color={C.butter}
-              label={`+ ${t('game.store.getMore')}`}
-              onPress={scrollToPacks}
-            />
-          </Sticker>
-
-          {/* Circular coral Close button overlapping top-right corner */}
-          <Pressable
-            onPress={onBack}
-            style={s.closeBtnWrap}
-            accessibilityRole="button"
-            accessibilityLabel={t('game.back')}
-          >
-            <View style={s.closeShadow} />
-            <View style={s.closeBtn}>
-              <SlotTabIcon slot="close" active size={18} />
-            </View>
-          </Pressable>
-        </View>
+        <Pressable
+          onPress={onBack}
+          style={s.closeBtnWrap}
+          accessibilityRole="button"
+          accessibilityLabel={t('game.back')}
+        >
+          <View style={s.closeShadow} />
+          <View style={s.closeBtn}>
+            <SlotTabIcon slot="close" active size={18} />
+          </View>
+        </Pressable>
       </View>
 
-      {tryChar ? (
-        <Sticker radius={R.modal} color={C.butter} style={{ marginTop: 12 }} innerStyle={{ padding: 12, gap: 8 }}>
-          <Text style={s.packTitle}>{t('game.char.petAs', { petName: pet.name, character: t(tryChar.nameKey) })}</Text>
+      {/* Preview / unlock bar when tapping a locked skater */}
+      {tryPet && !isSidePetOwned(wardrobe, tryPet.id) ? (
+        <Sticker radius={R.modal} color={C.butter} style={{ marginBottom: 14 }} innerStyle={{ padding: 12, gap: 8 }}>
+          <Text style={s.packTitle}>{t('game.char.petAs', { petName: pet.name, character: t(tryPet.nameKey) })}</Text>
           <View style={s.tryRow}>
-            {tryChar.productId ? (
+            {tryPet.productId ? (
               <StickerButton
                 small
                 color={C.mint}
                 disabled={!tryPlayPrice || Boolean(busySku)}
                 label={tryPlayPrice ? String(tryPlayPrice) : t('game.char.unavailable')}
-                onPress={() => handleBuyPack(tryChar.productId)}
+                onPress={() => handleBuyPack(tryPet.productId)}
               />
-            ) : canUnlockCharacter(wardrobe, bank, tryChar.id) ? (
+            ) : canBuySidePet(wardrobe, bank, tryPet.id) ? (
               <StickerButton
                 small
                 color={C.mint}
-                label={t('game.char.unlockFor', { n: tryChar.price, emoji: treatEmoji })}
+                label={t('game.char.unlockFor', { n: tryPet.price, emoji: treatEmoji })}
                 onPress={() => {
-                  onBuyCharacter?.(tryChar.id);
-                  setTryCharId(null);
+                  onBuyPet?.(tryPet.id);
+                  setTryPetId(null);
                 }}
               />
             ) : (
@@ -195,178 +190,72 @@ export default function Wardrobe({
                 onPress={scrollToPacks}
               />
             )}
-            <StickerButton small color={C.paper} label={t('game.back')} onPress={() => setTryCharId(null)} />
+            <StickerButton small color={C.paper} label={t('game.back')} onPress={() => setTryPetId(null)} />
           </View>
         </Sticker>
       ) : null}
 
-      {/* Bottom folder tab bar fused cleanly into the white item tray */}
-      <View style={s.bottomTabBar}>
-        <Pressable
-          onPress={onBack}
-          style={s.backTab}
-          accessibilityRole="button"
-          accessibilityLabel={t('game.back')}
-        >
-          <SlotTabIcon slot="back" active size={20} />
-        </Pressable>
-        {BOTTOM_TABS.map((tab) => {
-          const on = activeTab === tab;
-          return (
-            <Pressable
-              key={tab}
-              onPress={() => setActiveTab(tab)}
-              style={[s.folderTab, on && s.folderTabOn]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: on }}
-              accessibilityLabel={tabA11yLabel(tab)}
-            >
-              <SlotTabIcon slot={tab} active={on} size={22} />
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {/* Main White Tray */}
+      {/* Main Skaters Tray + Treat Packs */}
       <Sticker radius={R.modal} offset={4} color={C.paper} innerStyle={s.tray}>
-        {activeTab === 'colour' ? (
-          <View>
-            <Text style={s.trayHeading}>{t('game.wardrobe.colour')}</Text>
-            <View style={s.tileGrid}>
-              {BODY_COLOURS.map((c) => {
-                const on = wardrobe.colour === c.id;
-                return (
-                  <Pressable
-                    key={c.id}
-                    onPress={() => onColour(c.id)}
-                    style={[s.tile, on && s.tileOn]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                    accessibilityLabel={t(`game.colour.${c.id}`)}
-                  >
-                    <ColourHeadTileSvg species={pet.species} colourObj={c} size={46} />
-                    <Text style={s.tileLabel} numberOfLines={1} maxFontSizeMultiplier={1.4}>
-                      {t(`game.colour.${c.id}`)}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        ) : SLOTS.includes(activeTab) ? (
-          <View>
-            <Text style={s.trayHeading}>{t(`game.wardrobe.slot.${activeTab}`)}</Text>
-            <View style={s.tileGrid}>
-              {ITEMS.filter((i) => i.slot === activeTab).map((item) => {
-                const owned = wardrobe.owned.includes(item.id);
-                const wearing = wardrobe.equipped[activeTab] === item.id;
-                const affordable = canBuy(wardrobe, bank, item.id);
-                const disabled = !owned && (item.streakOnly || !affordable);
-                return (
-                  <Pressable
-                    key={item.id}
-                    disabled={disabled}
-                    onPress={() => (owned ? onWear(item.id) : onBuy(item.id))}
-                    style={[s.tile, wearing && s.tileOn, disabled && s.tileDim]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: wearing, disabled }}
-                    accessibilityLabel={t(`game.item.${item.id}`)}
-                  >
-                    {item.slot === 'board' ? (
-                      <Image source={BOARD_ART[item.id]?.frames[0]} style={s.boardTile} resizeMode="contain" />
-                    ) : (
-                      <ItemTileSvg item={item} size={44} />
-                    )}
-                    <Text style={s.tileLabel} numberOfLines={1}>
-                      {t(`game.item.${item.id}`)}
-                    </Text>
-                    <View style={[s.tileBadge, wearing && s.tileBadgeOn, owned && !wearing && s.tileBadgeOwned]}>
-                      <Text style={s.tileBadgeText} numberOfLines={1}>
-                        {owned
-                          ? wearing
-                            ? item.slot === 'board'
-                              ? t('game.wardrobe.riding')
-                              : t('game.wardrobe.takeOff')
-                            : item.slot === 'board'
-                            ? t('game.wardrobe.ride')
-                            : t('game.wardrobe.wear')
-                          : item.streakOnly
-                          ? t('game.wardrobe.streak7')
-                          : `${treatEmoji} ${item.price}`}
-                      </Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        ) : activeTab === 'characters' ? (
-          <View>
-            <Text style={s.trayHeading}>{t('game.char.section')}</Text>
-            <View style={s.charGrid}>
-              <Pressable
-                onPress={() => {
-                  setTryCharId(null);
-                  onEquipCharacter?.(null);
-                }}
-                style={[s.charCard, !wardrobe.activeCharacter && s.charCardOn]}
-                accessibilityRole="button"
-              >
-                <PetPreview species={pet.species} wardrobe={wardrobe} character={null} size={78} />
-                <Text style={s.charName} numberOfLines={1}>{t('game.char.myPet')}</Text>
-                <Text style={s.charBadge}>
-                  {!wardrobe.activeCharacter ? t('game.char.wearing') : t('game.wardrobe.wear')}
-                </Text>
-              </Pressable>
-              {CHARACTERS.filter((ch) => RIDING_CHARS.includes(ch.id) || isCharacterOwned(wardrobe, ch.id)).map((ch) => {
-                const owned = isCharacterOwned(wardrobe, ch.id);
-                const wearing = wardrobe.activeCharacter === ch.id;
-                const p = ch.productId ? products[ch.productId] : null;
-                const playPrice = p?.displayPrice || p?.localizedPrice || p?.price || null;
-                const pct = ch.price ? Math.min(1, Math.max(0, bank / ch.price)) : 0;
-                return (
-                  <Pressable
-                    key={ch.id}
-                    onPress={() => {
-                      onViewCharacter?.(ch.id);
-                      if (owned) {
-                        setTryCharId(null);
-                        onEquipCharacter?.(ch.id);
-                      } else {
-                        setTryCharId(ch.id);
-                        onTryCharacter?.(ch.id);
-                      }
-                    }}
-                    style={[s.charCard, wearing && s.charCardOn, !owned && s.charCardLocked]}
-                    accessibilityRole="button"
-                  >
-                    <PetPreview species={pet.species} wardrobe={wardrobe} character={ch.id} size={78} />
-                    <Text style={s.charName} numberOfLines={2}>
-                      {t('game.char.petAs', { petName: pet.name, character: t(ch.nameKey) })}
-                    </Text>
-                    {owned ? (
-                      <Text style={s.charBadge}>{wearing ? t('game.char.wearing') : t('game.wardrobe.wear')}</Text>
-                    ) : ch.productId ? (
-                      <Text style={s.charBadge}>{playPrice || t('game.char.unavailable')}</Text>
-                    ) : (
-                      <View style={s.charProgWrap}>
-                        <View style={s.charProgTrack}>
-                          <View style={[s.charProgFill, { width: `${Math.round(pct * 100)}%` }]} />
-                        </View>
-                        <Text style={s.charProgText}>
-                          {Math.min(bank, ch.price)} / {ch.price} {treatEmoji}
-                        </Text>
-                      </View>
-                    )}
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        ) : null}
+        <Text style={s.trayHeading}>{t('game.wardrobe.petsTitle')}</Text>
+        <View style={s.charGrid}>
+          {roster.map((p) => {
+            const owned = isSidePetOwned(wardrobe, p.id);
+            const selected = activePetId === p.id;
+            const prod = p.productId ? products[p.productId] : null;
+            const playPrice = prod?.displayPrice || prod?.localizedPrice || prod?.price || null;
+            const pct = p.price > 0 ? Math.min(1, Math.max(0, bank / p.price)) : 1;
+            const affordable = p.price > 0 && bank >= p.price;
 
-        {/* Treat packs always rendered below / anchored for focusPacks scrolling */}
-        <View onLayout={onPacksLayout} style={activeTab === 'packs' ? undefined : { marginTop: 18 }}>
+            return (
+              <Pressable
+                key={p.id}
+                onPress={() => {
+                  onViewPet?.(p.id);
+                  if (owned) {
+                    setTryPetId(null);
+                    onSelectPet?.(p.id);
+                  } else {
+                    setTryPetId(p.id);
+                    onTryPet?.(p.id);
+                  }
+                }}
+                style={[s.charCard, selected && s.charCardOn, !owned && s.charCardLocked]}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={t(p.nameKey)}
+              >
+                <PetPreview species={pet.species} wardrobe={wardrobe} petId={p.id} size={82} />
+                <Text style={s.charName} numberOfLines={2}>
+                  {t(p.nameKey)}
+                </Text>
+                {owned ? (
+                  <View style={[s.statusPill, selected ? s.statusSelected : s.statusOwned]}>
+                    <Text style={s.charBadge}>{selected ? t('game.wardrobe.selected') : t('game.wardrobe.wear')}</Text>
+                  </View>
+                ) : p.productId ? (
+                  <View style={s.statusPillGold}>
+                    <Text style={s.charBadge}>{playPrice || t('game.char.unavailable')}</Text>
+                  </View>
+                ) : (
+                  <View style={s.charProgWrap}>
+                    <View style={s.charProgTrack}>
+                      <View style={[s.charProgFill, { width: `${Math.round(pct * 100)}%` }]} />
+                    </View>
+                    <Text style={[s.charProgText, affordable && s.charProgReady]}>
+                      {affordable
+                        ? `${treatEmoji} ${p.price}`
+                        : `${Math.min(bank, p.price)} / ${p.price} ${treatEmoji}`}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* Treat packs / Starter pack */}
+        <View onLayout={onPacksLayout} style={{ marginTop: 22 }}>
           <Text style={s.trayHeading}>{t('game.store.treatsTitle')}</Text>
           {showStarter ? (
             <Sticker radius={R.modal - 4} color={C.butter} style={{ marginBottom: 10 }} innerStyle={s.packCard}>
@@ -404,6 +293,16 @@ export default function Wardrobe({
               );
             })}
           </View>
+          <View style={s.restoreRow}>
+            <StickerButton
+              small
+              color={C.paper}
+              disabled={Boolean(busySku)}
+              label={t('game.premium.restore')}
+              onPress={handleRestore}
+            />
+            {restoreNote ? <Text style={s.restoreNote}>{restoreNote}</Text> : null}
+          </View>
         </View>
       </Sticker>
 
@@ -439,35 +338,9 @@ const s = StyleSheet.create({
   currencyText: { fontFamily: F.bold, fontSize: 15, color: C.paper, fontVariant: ['tabular-nums'] },
   subHint: { fontFamily: F.bold, fontSize: 18, color: C.ink },
 
-  heroStage: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 14
-  },
-  sideTabs: {
-    gap: SP.tabGap,
-    zIndex: 2,
-    marginRight: -INK_WIDTH
-  },
-  sideTab: {
-    width: 44,
-    height: 40,
-    backgroundColor: C.tabInactive,
-    borderTopLeftRadius: R.tab,
-    borderBottomLeftRadius: R.tab,
-    borderWidth: INK_WIDTH,
-    borderColor: C.ink,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  sideTabOn: {
-    backgroundColor: C.paper,
-    borderRightColor: C.paper
-  },
   heroCardWrap: {
-    flex: 1,
     position: 'relative',
-    zIndex: 1
+    marginBottom: 14
   },
   heroCard: {
     paddingVertical: 14,
@@ -482,9 +355,15 @@ const s = StyleSheet.create({
     textAlign: 'center'
   },
   previewBox: {
-    marginVertical: 4,
+    marginVertical: 2,
     alignItems: 'center',
     justifyContent: 'center'
+  },
+  heroBreed: {
+    fontFamily: F.semibold,
+    fontSize: 15,
+    color: C.inkSoft,
+    marginBottom: 4
   },
   closeBtnWrap: {
     position: 'absolute',
@@ -513,43 +392,6 @@ const s = StyleSheet.create({
     justifyContent: 'center'
   },
 
-  bottomTabBar: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: SP.tabGap,
-    paddingHorizontal: 4,
-    marginBottom: -INK_WIDTH,
-    zIndex: 3
-  },
-  backTab: {
-    width: 38,
-    height: 36,
-    borderTopLeftRadius: R.tab,
-    borderTopRightRadius: R.tab,
-    borderWidth: INK_WIDTH,
-    borderColor: C.ink,
-    backgroundColor: C.tabInactive,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4
-  },
-  folderTab: {
-    flex: 1,
-    height: 40,
-    borderTopLeftRadius: R.tab,
-    borderTopRightRadius: R.tab,
-    borderWidth: INK_WIDTH,
-    borderColor: C.ink,
-    backgroundColor: C.tabInactive,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  folderTabOn: {
-    height: 44,
-    backgroundColor: C.paper,
-    borderBottomColor: C.paper
-  },
-
   tray: {
     padding: 14
   },
@@ -559,57 +401,6 @@ const s = StyleSheet.create({
     color: C.ink,
     marginBottom: 10
   },
-  tileGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SP.gridGap
-  },
-  tile: {
-    width: '31.5%',
-    minWidth: 88,
-    flexGrow: 1,
-    backgroundColor: C.tileBg,
-    borderRadius: R.tile,
-    borderWidth: 2,
-    borderColor: C.tileBorder,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-    alignItems: 'center',
-    gap: 4
-  },
-  tileOn: {
-    backgroundColor: C.tileActiveBg,
-    borderColor: C.tileActiveBorder,
-    borderWidth: INK_WIDTH
-  },
-  tileDim: {
-    opacity: 0.58
-  },
-  boardTile: { width: 40, height: 50 },
-  tileLabel: {
-    fontFamily: F.semibold,
-    fontSize: 12,
-    color: C.ink,
-    textAlign: 'center'
-  },
-  tileBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: R.pill,
-    backgroundColor: C.butter
-  },
-  tileBadgeOwned: {
-    backgroundColor: C.tabInactive
-  },
-  tileBadgeOn: {
-    backgroundColor: C.lime
-  },
-  tileBadgeText: {
-    fontFamily: F.bold,
-    fontSize: 11,
-    color: C.ink
-  },
-
   charGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -630,13 +421,22 @@ const s = StyleSheet.create({
     borderWidth: INK_WIDTH,
     backgroundColor: C.tileActiveBg
   },
-  charCardLocked: { opacity: 0.8 },
+  charCardLocked: { opacity: 0.72 },
   charName: { fontFamily: F.bold, fontSize: 13, color: C.ink, textAlign: 'center', minHeight: 32 },
+  statusPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: R.pill
+  },
+  statusSelected: { backgroundColor: C.lime },
+  statusOwned: { backgroundColor: C.tabInactive },
+  statusPillGold: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: R.pill, backgroundColor: C.butter },
   charBadge: { fontFamily: F.bold, fontSize: 12, color: C.ink },
   charProgWrap: { width: '100%', gap: 3, alignItems: 'center' },
   charProgTrack: { width: '100%', height: 7, borderRadius: 4, borderWidth: 1.5, borderColor: C.ink, backgroundColor: C.bg, overflow: 'hidden' },
   charProgFill: { height: '100%', backgroundColor: C.lime },
   charProgText: { fontFamily: F.medium, fontSize: 11, color: C.inkSoft },
+  charProgReady: { fontFamily: F.bold, color: C.ink },
 
   packCard: { padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
   packRow: {
@@ -654,5 +454,7 @@ const s = StyleSheet.create({
   strikePrice: { fontFamily: F.medium, fontSize: 12, color: C.inkSoft, textDecorationLine: 'line-through', marginTop: 2 },
   itemName: { flex: 1, fontFamily: F.semibold, fontSize: 14, color: C.ink },
   tryRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  restoreRow: { marginTop: 12, alignItems: 'flex-start', gap: 6 },
+  restoreNote: { fontFamily: F.medium, fontSize: 12, color: C.inkSoft },
   note: { fontFamily: F.regular, fontSize: 12, color: C.inkSoft, marginTop: 14, lineHeight: 17, textAlign: 'center' }
 });

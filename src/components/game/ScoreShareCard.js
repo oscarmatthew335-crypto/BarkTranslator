@@ -5,7 +5,7 @@ import { APP_NAME } from '../../species';
 import { useI18n } from '../../i18n';
 import { SCORE_SHARE_URL, formatShareHeadline, formatShareChallenge } from '../../game/shareScore';
 import { THEMES } from './Scenery';
-import { getCharacter } from '../../game/characters';
+import { getSidePet } from '../../game/wardrobe';
 import PetPreview from './PetPreview';
 
 const W = 360;
@@ -14,13 +14,13 @@ const H = 450;
 // Portrait 4:5 score card rendered off-screen and captured via view-shot when
 // sharing after a new personal/weekly best or a 30s+ Chase run.
 const ScoreShareCard = forwardRef(function ScoreShareCard(
-  { pet, wardrobe, faceUri = null, score = 0, distance = 0, place = 'Garden', theme = 'garden', isChase = false, chaserLabel = 'bath time' },
+  { pet, wardrobe, faceUri = null, score = 0, distance = 0, place = 'Lounge', theme = 'home', isChase = false, chaserLabel = 'vacuum' },
   ref
 ) {
   const { t } = useI18n();
-  const activeChar = getCharacter(wardrobe?.activeCharacter);
-  const characterLabel = activeChar ? t(activeChar.nameKey) : null;
-  const th = THEMES[theme] || THEMES.garden;
+  const activePet = getSidePet(wardrobe?.activePet);
+  const characterLabel = activePet && activePet.price !== 0 ? t(activePet.nameKey) : null;
+  const th = THEMES[theme] || THEMES.home;
   const headline = formatShareHeadline({
     petName: pet?.name,
     characterLabel,

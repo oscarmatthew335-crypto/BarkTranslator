@@ -5,7 +5,6 @@ import { useI18n } from '../../i18n';
 import { Sticker, StickerButton } from '../ui';
 import { Stars } from './StageMap';
 import PetPreview from './PetPreview';
-import { nextUnownedItem } from '../../game/wardrobe';
 import { nearMissStatus } from '../../game/runFeel';
 
 // The card after a stage, daily, endless or chase run. Play again / next stage
@@ -52,7 +51,6 @@ export default function StageEnd({
   const nearMiss = isScoreMode
     ? nearMissStatus({ score: result.score, previousBest, previousWeeklyBest, newBest, newWeeklyBest })
     : { kind: 'none', diff: 0 };
-  const nextUnlock = nextUnownedItem(wardrobe, bank);
   const petQuote = newBest && rewardLine ? rewardLine : result.chase && caughtLine ? caughtLine : null;
   const highestMilestone = milestones.length ? milestones[milestones.length - 1] : null;
   const milestoneTreatSum = milestones.reduce((sum, m) => sum + (m.reward || 0), 0);
@@ -64,7 +62,7 @@ export default function StageEnd({
         {faceUri ? <Image source={{ uri: faceUri }} style={s.face} accessibilityIgnoresInvertColors /> : <PetPreview species={pet.species} wardrobe={wardrobe} size={108} />}
         <Text style={s.title} maxFontSizeMultiplier={1.5}>
           {result.chase
-            ? t('game.end.caughtBy', { chaser: t(stage.chaser?.nameKey || 'game.chaser.bath') })
+            ? t('game.end.caughtBy', { chaser: t(stage.chaser?.nameKey || 'game.chaser.vacuum') })
             : result.endless
             ? t('game.end.endlessDone')
             : result.daily
@@ -164,21 +162,6 @@ export default function StageEnd({
           </Sticker>
         </Pressable>
       ) : null}
-
-      {nextUnlock && (
-        <Pressable onPress={onOpenWardrobe} accessibilityRole="button" style={{ marginTop: 14 }}>
-          <Sticker radius={20} color={C.paper} innerStyle={s.unlockBox}>
-            <Text style={s.unlockText}>
-              🎀 {nextUnlock.needed > 0
-                ? t('game.end.nextUnlock', { n: nextUnlock.needed, item: t(`game.item.${nextUnlock.item.id}`) })
-                : t('game.end.readyUnlock', { item: t(`game.item.${nextUnlock.item.id}`) })}
-            </Text>
-            <View style={s.unlockTrack}>
-              <View style={[s.unlockFill, { width: `${Math.round(nextUnlock.progress * 100)}%` }]} />
-            </View>
-          </Sticker>
-        </Pressable>
-      )}
 
       {hasPowerUpOffers && (
         <Sticker radius={22} style={{ marginTop: 16 }} innerStyle={s.offer}>

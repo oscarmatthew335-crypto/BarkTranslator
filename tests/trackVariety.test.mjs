@@ -6,23 +6,19 @@ import {
   buildChunk,
   playerBox,
   entityBox,
-  VIEW_W,
   PLAYER_W,
   PLAYER_H,
-  DUCK_H,
-  LANES
+  DUCK_H
 } from '../src/game/engine.js';
 import {
   PATTERNS,
   SET_PIECE_IDS,
-  CURVE_SPAN_DIST,
-  trackCurveAt,
-  trackHillAt,
-  isStraightAt,
   hasClearPath
 } from '../src/game/chunks.js';
 import {
   PLACE_CYCLE,
+  VISIBLE_PLACES,
+  ALL_PLACES,
   PLACE_SPAN_DIST,
   DOG_MIX,
   CAT_MIX,
@@ -36,62 +32,25 @@ import {
 } from '../src/game/stages.js';
 import { ALLOWED_EVENTS } from '../src/game/analytics.js';
 import { emptyGameState, effectiveReduceMotion } from '../src/game/gameStore.js';
-import { projectBehind, VISIBLE_DEPTH, CENTER_X } from '../src/game/projection.js';
 
-// ---------- 1. Track curve, hills & projection ----------
+// ---------- 1. Places cycle & hidden places (v4.0) ----------
 
-test('curve is zero on straights, smooth with no jumps between frames, deterministic per seed, and off with reduce motion', () => {
-  // Straight stretch 0 (0 .. CURVE_SPAN_DIST) and stretch 2
-  for (let d = 0; d < CURVE_SPAN_DIST; d += 100) {
-    assert.equal(trackCurveAt(d, 7), 0, `straight at ${d}`);
-    assert.equal(isStraightAt(d, 7), true);
-    assert.equal(trackCurveAt(d + CURVE_SPAN_DIST * 2, 7), 0);
-  }
-  // Bend stretch 1 reaches non-zero values and transitions smoothly frame by frame (~6 px step per 1/60 s at 350 u/s)
-  let maxCurve = 0;
-  let prev = trackCurveAt(0, 7);
-  for (let d = 6; d <= CURVE_SPAN_DIST * 4; d += 6) {
-    const c = trackCurveAt(d, 7);
-    assert.ok(Math.abs(c - prev) < 1.2, `jump at ${d}: ${prev} -> ${c}`);
-    maxCurve = Math.max(maxCurve, Math.abs(c));
-    prev = c;
-    // Same seed -> identical curve; reduceMotion -> strictly 0
-    assert.equal(trackCurveAt(d, 7), c);
-    assert.equal(trackCurveAt(d, 7, { reduceMotion: true }), 0);
-    const h = trackHillAt(d, 7);
-    assert.ok(Math.abs(h) <= 12.001, `hill out of range: ${h}`);
-    assert.equal(trackHillAt(d, 7, { reduceMotion: true }), 0);
-  }
-  assert.ok(maxCurve >= 35, `expected noticeable bend, got max ${maxCurve}`);
-});
+test('visible places ship only Lounge (home) and Park; garden/beach/braai/vet stay hidden', () => {
+  assert.deepEqual(VISIBLE_PLACES, ['home', 'park']);
+  assert.deepEqual(PLACE_CYCLE, ['home', 'park']);
+  const hidden = ALL_PLACES.filter((p) => p.hidden).map((p) => p.place);
+  assert.deepEqual(hidden.sort(), ['beach', 'braai', 'garden', 'vet']);
 
-test('projectBehind bends far points by curve * depth^2 while leaving player plane anchored', () => {
-  const atPlayerStraight = projectBehind(0, 0, 0, { curve: 0 });
-  const atPlayerCurved = projectBehind(0, 0, 0, { curve: 50 });
-  assert.equal(atPlayerCurved.x, atPlayerStraight.x);
-  assert.equal(atPlayerStraight.x, CENTER_X);
-
-  const atHorizon = projectBehind(VISIBLE_DEPTH, 0, 0, { curve: 50 });
-  assert.ok(Math.abs(atHorizon.x - (CENTER_X + 50)) < 1e-6);
-
-  const atMid = projectBehind(VISIBLE_DEPTH / 2, 0, 0, { curve: 50 });
-  assert.ok(Math.abs(atMid.x - (CENTER_X + 50 * 0.25)) < 1e-6);
-});
-
-// ---------- 2. Place cycle & obstacle mix ----------
-
-test('places cycle garden -> park -> beach -> braai -> vet -> home -> garden every 400 m (4000 units)', () => {
-  const metres = [0, 400, 800, 1200, 1600, 2000, 2400];
-  const expected = ['garden', 'park', 'beach', 'braai', 'vet', 'home', 'garden'];
+  const metres = [0, 400, 800, 1200];
+  const expected = ['home', 'park', 'home', 'park'];
   metres.forEach((m, i) => {
     assert.equal(placeAtDist(m * 10), expected[i], `at ${m} m`);
   });
   assert.equal(PLACE_SPAN_DIST, 4000);
 
-  // Endless and Chase runs emit placeChange at 400 m (4000 units)
   for (const make of [endlessStage, chaseStage]) {
     let run = newRun(make('dog'), { seed: 5 });
-    assert.equal(run.place, 'garden');
+    assert.equal(run.place, 'home');
     run = { ...run, dist: 3998, entities: [] };
     const next = step(run, 1 / 60, {});
     assert.ok(next.dist >= 4000);
@@ -100,19 +59,18 @@ test('places cycle garden -> park -> beach -> braai -> vet -> home -> garden eve
   }
 });
 
-test('obstacle mix follows current place for dog and cat with bench: 1 and trash: 1 extras', () => {
+test('obstacle mix follows current place for dog and cat (home Lounge + park Park)', () => {
   for (const place of PLACE_CYCLE) {
     const dogMix = placeObstaclesFor('dog', place);
     const catMix = placeObstaclesFor('cat', place);
     for (const k of Object.keys(DOG_MIX[place])) assert.equal(dogMix[k], DOG_MIX[place][k]);
     for (const k of Object.keys(CAT_MIX[place])) assert.equal(catMix[k], CAT_MIX[place][k]);
-    assert.equal(dogMix.bench, 1);
-    assert.equal(dogMix.trash, 1);
-    assert.equal(catMix.bench, 1);
-    assert.equal(catMix.trash, 1);
   }
+  assert.equal(placeObstaclesFor('dog', 'park').bench, DOG_MIX.park.bench);
+  assert.equal(placeObstaclesFor('cat', 'home').cucumber, CAT_MIX.home.cucumber);
   const endless = endlessStage('dog');
-  assert.deepEqual(stageObstaclesAt(endless, 8000), placeObstaclesFor('dog', 'beach'));
+  assert.deepEqual(stageObstaclesAt(endless, 4000), placeObstaclesFor('dog', 'park'));
+  assert.deepEqual(stageObstaclesAt(endless, 8000), placeObstaclesFor('dog', 'home'));
 
   // Surprise obstacles still wait until 500 m (5000 units)
   const early = buildChunk(endlessStage('dog'), { seed: 9, chunkIndex: 1, startX: 2500 });
@@ -159,25 +117,21 @@ test('over 1000 generated obstacles: never 3 identical in a row and every 10 inc
   assert.ok(allObs.length >= 1000, `checked ${allObs.length} obstacles`);
 });
 
-test('breathers (no obstacles with curving treats) and 3-lane treat runs appear in runs', () => {
+test('breathers (no obstacles with curving treats) and single-track treat runs appear in runs', () => {
   const { entities } = generateRunStream(endlessStage('dog'), 23, 25);
   const breathers = entities.filter((e) => e.kind === 'treat' && e.breather);
   const treatRuns = entities.filter((e) => e.kind === 'treat' && e.treatRun);
   const obs = entities.filter((e) => e.kind === 'obstacle');
   assert.ok(breathers.length >= 12, `expected breathers, got ${breathers.length}`);
   assert.ok(treatRuns.length >= 12, `expected treat runs, got ${treatRuns.length}`);
-  // Treat run covers all 3 lanes
-  assert.deepEqual([...new Set(treatRuns.map((t) => t.trackLane))].sort((a, b) => a - b), LANES);
-  // No obstacle inside a treat-run or breather span
   for (const tr of treatRuns) {
     assert.ok(!obs.some((o) => Math.abs(o.x - tr.x) < 25), `obstacle overlapped treat run at ${tr.x}`);
   }
 });
 
-test('all 4 set pieces appear in a 3-minute run, never twice in a row, and zig-zag only on straight stretches', () => {
+test('all side-scroller set pieces appear in a 3-minute run and never twice in a row', () => {
   for (const sp of ['dog', 'cat']) {
     const seed = 31;
-    // 3 minutes at ~340 u/s is ~61,200 units (~28 chunks)
     const { entities } = generateRunStream(endlessStage(sp), seed, 28);
     const seq = [];
     for (const e of entities) {
@@ -186,9 +140,6 @@ test('all 4 set pieces appear in a 3-minute run, never twice in a row, and zig-z
           seq.push({ pattern: e.pattern, x: e.x, endX: e.x });
         } else {
           seq[seq.length - 1].endX = Math.max(seq[seq.length - 1].endX, e.x);
-        }
-        if (e.pattern === 'zigzag') {
-          assert.equal(trackCurveAt(e.x, seed), 0, `${sp} zigzag placed on a bend at x=${e.x}`);
         }
       }
     }
@@ -200,7 +151,6 @@ test('all 4 set pieces appear in a 3-minute run, never twice in a row, and zig-z
       assert.notEqual(seq[i].pattern, seq[i - 1].pattern, `${sp} set piece ${seq[i].pattern} appeared twice in a row`);
     }
   }
-  // Ensure every set-piece pattern passes hasClearPath at min & max speeds
   for (const id of SET_PIECE_IDS) {
     const p = PATTERNS.find((pat) => pat.id === id);
     assert.ok(p);

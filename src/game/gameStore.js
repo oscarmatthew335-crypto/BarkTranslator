@@ -6,7 +6,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { emptyProgress } from './progress';
-import { emptyWardrobe, migrateWardrobe } from './wardrobe';
+import { emptyWardrobe, migrateWardrobe, unlockGoldPet } from './wardrobe';
 import { emptyStreak, emptyWeeklyBest } from './daily';
 import { emptyGiftState } from './dailyGift';
 import { emptyRoundState } from './treatRound';
@@ -72,7 +72,8 @@ export function emptyPetGame(pet) {
     challenge: { day: null, id: null, count: 0, done: false },
     round: emptyRoundState(),
     powerUps: [], // waiting for the next stage (from treat rounds and photo challenges)
-    faceMomentId: null
+    faceMomentId: null,
+    pendingRefundNotice: 0
   };
 }
 
@@ -93,6 +94,7 @@ export const emptyGameState = () => ({
   extraSavers: 0,
   store: emptyStoreState(),
   premium: false,
+  goldOwned: false,
   options: {
     sound: true,
     vibration: true,
@@ -152,6 +154,11 @@ export async function loadGame() {
         dog: { ...def.bestScores.dog, ...(data.bestScores?.dog || {}) },
         cat: { ...def.bestScores.cat, ...(data.bestScores?.cat || {}) }
       };
+      const anyGold =
+        Boolean(data.goldOwned) ||
+        Object.values(data.pets || {}).some(
+          (p) => Array.isArray(p?.wardrobe?.ownedCharacters) && p.wardrobe.ownedCharacters.includes('char-gold')
+        );
       return {
         ...def,
         ...data,
@@ -163,6 +170,7 @@ export async function loadGame() {
         extraSavers: Math.max(0, Math.floor(Number(data.extraSavers) || 0)),
         store: { ...def.store, ...(data.store || {}) },
         premium: Boolean(data.premium),
+        goldOwned: anyGold,
         options: {
           ...def.options,
           ...(data.options || {}),
@@ -205,8 +213,19 @@ export function petGame(state, pet) {
   const base = emptyPetGame(pet);
   const sp = pet?.species === 'cat' ? 'cat' : 'dog';
   const speciesBest = state?.bestScores?.[sp] || { endless: 0, chase: 0 };
+  const anyGold =
+    Boolean(state?.goldOwned) ||
+    Object.values(state?.pets || {}).some(
+      (p) => Array.isArray(p?.wardrobe?.ownedCharacters) && p.wardrobe.ownedCharacters.includes('char-gold')
+    );
   const saved = state?.pets?.[pet.id];
-  if (!saved) return { ...base, bestScores: { ...base.bestScores, ...speciesBest } };
+  if (!saved) {
+    return {
+      ...base,
+      wardrobe: anyGold ? unlockGoldPet(base.wardrobe, sp) : base.wardrobe,
+      bestScores: { ...base.bestScores, ...speciesBest }
+    };
+  }
   const merged = {
     ...base,
     ...saved,
@@ -222,16 +241,30 @@ export function petGame(state, pet) {
       equipped: { ...base.wardrobe.equipped, ...(saved.wardrobe?.equipped || {}) },
       ownedCharacters: Array.isArray(saved.wardrobe?.ownedCharacters) ? saved.wardrobe.ownedCharacters : [],
       activeCharacter: saved.wardrobe?.activeCharacter ?? null,
-      boardsV1: Boolean(saved.wardrobe?.boardsV1)
+      ownedPets: Array.isArray(saved.wardrobe?.ownedPets) ? saved.wardrobe.ownedPets : [],
+      activePet: saved.wardrobe?.activePet ?? null,
+      boardsV1: Boolean(saved.wardrobe?.boardsV1),
+      sidePetsV1: Boolean(saved.wardrobe?.sidePetsV1)
     },
     modeRuns: { ...base.modeRuns, ...(saved.modeRuns || {}) },
     recentRuns: Array.isArray(saved.recentRuns) ? saved.recentRuns : [],
     round: { ...base.round, ...(saved.round || {}) }
   };
-  // Boards replaced worn items: refund those once and hand out the free boards.
+  // Retired outfits (v2/v3) refund into treats once and migrate onto side-scroller breeds.
   const mig = migrateWardrobe(merged.wardrobe, pet);
-  return mig.refund || mig.wardrobe !== merged.wardrobe
-    ? { ...merged, wardrobe: mig.wardrobe, bank: (Number(merged.bank) || 0) + mig.refund }
+  let nextWardrobe = mig.wardrobe;
+  if (anyGold && !nextWardrobe.ownedCharacters?.includes('char-gold')) {
+    nextWardrobe = unlockGoldPet(nextWardrobe, sp);
+  }
+  const refund = mig.refund || 0;
+  return refund || nextWardrobe !== merged.wardrobe
+    ? {
+        ...merged,
+        wardrobe: nextWardrobe,
+        bank: (Number(merged.bank) || 0) + refund,
+        lifetimeTreats: (Number(merged.lifetimeTreats) || 0) + refund,
+        pendingRefundNotice: (Number(merged.pendingRefundNotice) || 0) + refund
+      }
     : merged;
 }
 
