@@ -60,6 +60,17 @@ module.exports = () => {
     ]);
   }
 
+  const hasMeta = Boolean(metaAppId && metaClientToken);
+  if (!hasMeta || !hasGoogleServices) {
+    plugins.push([
+      './plugins/withUnconfiguredSdksDisabled',
+      {
+        disableMeta: !hasMeta,
+        disableFirebase: !hasGoogleServices
+      }
+    ]);
+  }
+
   const android = hasGoogleServices
     ? { ...base.android, googleServicesFile }
     : { ...base.android };
