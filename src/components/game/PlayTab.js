@@ -42,8 +42,8 @@ import {
 } from '../../game/daily';
 import { giftStatus, claimDailyGift } from '../../game/dailyGift';
 import DailyGiftModal from './DailyGiftModal';
-import { buy, toggleWear, setColour, unlockItem } from '../../game/wardrobe';
-import { getCharacter, buyCharacter, unlockCharacter, equipCharacter, characterNudge } from '../../game/characters';
+import { unlockItem, selectSidePet, buySidePet, getSidePet, defaultSidePetForColour, freeSidePetFor } from '../../game/wardrobe';
+import { characterNudge } from '../../game/characters';
 import {
   shouldOfferReminderPrompt,
   syncStreakReminder,
@@ -105,10 +105,12 @@ export default function PlayTab({ pet, species, breed, history, onTeach, onUpdat
     updateExtraSavers,
     updateStore,
     setPremium,
+    setGoldOwned,
     setOptions
   } = useGame(pet);
   const reduceMotion = effectiveReduceMotion(options, systemReduceMotion);
   const [screen, setScreen] = useState({ name: 'hub' });
+  const [refundNotice, setRefundNotice] = useState(0);
   const [livesSheet, setLivesSheet] = useState({ open: false, pendingStage: null, pendingPowerUps: [], fromReplay: false });
   const [premiumOpen, setPremiumOpen] = useState(false);
   const [giftModalOpen, setGiftModalOpen] = useState(false);
@@ -149,14 +151,8 @@ export default function PlayTab({ pet, species, breed, history, onTeach, onUpdat
             }));
           }
         } else if (ev?.type === 'character_granted' || ev?.type === 'character_restored') {
-          const cid = ev.characterId;
-          if (cid) {
-            if (ev.type === 'character_granted') track('character_unlocked', { id: cid, method: 'paid' });
-            updateGame((g) => ({
-              ...g,
-              wardrobe: unlockCharacter(g.wardrobe, cid, { equip: ev.type === 'character_granted' })
-            }));
-          }
+          if (ev.type === 'character_granted') track('character_unlocked', { id: 'char-gold', method: 'paid' });
+          setGoldOwned(true, { equipSpecies: ev.type === 'character_granted' ? pet.species : null });
         } else if (ev?.type === 'consumable_granted') {
           const { granted, tokens } = grantConsumableOnce(store.processedTokens, ev.token, ev.treats);
           if (granted > 0) {
@@ -171,8 +167,16 @@ export default function PlayTab({ pet, species, breed, history, onTeach, onUpdat
           confirmConsumableGranted(ev.token);
         }
       }),
-    [setPremium, store.premiumBonusGranted, store.starterBought, store.processedTokens, updateStore, updateExtraSavers, updateGame]
+    [setPremium, setGoldOwned, pet.species, store.premiumBonusGranted, store.starterBought, store.processedTokens, updateStore, updateExtraSavers, updateGame]
   );
+
+  // Surface one-time treat refund banner after migrating retired 3.x outfits/boards.
+  useEffect(() => {
+    if (!ready || !game?.pendingRefundNotice || game.pendingRefundNotice <= 0) return;
+    const amt = game.pendingRefundNotice;
+    setRefundNotice(amt);
+    updateGame((g) => ({ ...g, pendingRefundNotice: 0 }));
+  }, [ready, game?.pendingRefundNotice, updateGame]);
 
   useEffect(() => {
     if (screen.name !== 'hub') return undefined;
@@ -382,15 +386,17 @@ export default function PlayTab({ pet, species, breed, history, onTeach, onUpdat
             newWeeklyBest: wkOut.isNewWeeklyBest
           })
         : { kind: 'none' };
+      const activePetId = game.wardrobe?.activePet || defaultSidePetForColour(pet.species, game.wardrobe?.colour) || freeSidePetFor(pet.species);
       track('run_end', {
         mode: modeKey,
         stage_id: result.stageId || modeKey,
+        place: result.place || screen.stage?.theme || 'home',
+        pet: activePetId,
         score_bucket: scoreBucket(result.score),
         distance_bucket: distanceBucket(result.distanceMetres || 0),
         end_cause: result.endCause || (result.failed ? 'out_of_hearts' : 'finished'),
         continued: Boolean(result.continued),
         treats: result.treats || 0,
-        character: game.wardrobe?.activeCharacter || 'none',
         seconds: result.seconds || 0,
         first_run: (screen.runNumber || 0) === 1,
         ended_by: result.failed || result.caught ? result.endCause || 'hit' : 'time'
@@ -439,7 +445,7 @@ export default function PlayTab({ pet, species, breed, history, onTeach, onUpdat
       }));
       const nextBank = (game.bank || 0) + result.treats + (justDone ? CHALLENGE_REWARD : 0) + tierBonus + sReward.treats + goalBonus;
       const nextWardrobe = sReward.item ? unlockItem(game.wardrobe, sReward.item) : game.wardrobe;
-      const charNudge = options?.lastCharacterNudgeDay !== day ? characterNudge(nextWardrobe, nextBank) : null;
+      const charNudge = options?.lastCharacterNudgeDay !== day ? characterNudge(nextWardrobe, nextBank, pet.species) : null;
       if (charNudge) setOptions({ lastCharacterNudgeDay: day });
       // Questions for the optional treat round, worked out once per end card.
       const roundItems = pickQuestions({
@@ -604,10 +610,10 @@ export default function PlayTab({ pet, species, breed, history, onTeach, onUpdat
     const mode = runModeFor(screen.result);
     track('share_score', { mode, score_bucket: scoreBucket(screen.result.score) });
     track('share_tapped', { mode, stage_id: screen.stage?.id || mode, score_bucket: scoreBucket(screen.result.score) });
-    const chaserLabel = t(screen.stage?.chaser?.nameKey || 'game.chaser.bath');
-    const activeChar = getCharacter(game?.wardrobe?.activeCharacter);
-    const characterLabel = activeChar ? t(activeChar.nameKey) : null;
-    const place = placeName(t, screen.stage?.theme);
+    const chaserLabel = t(screen.stage?.chaser?.nameKey || 'game.chaser.vacuum');
+    const activePet = getSidePet(game?.wardrobe?.activePet);
+    const characterLabel = activePet && activePet.price !== 0 ? t(activePet.nameKey) : null;
+    const place = placeName(t, screen.result.place || screen.stage?.theme || 'home');
     const message = buildScoreShareMessage({
       petName: pet.name,
       characterLabel,
@@ -756,23 +762,19 @@ export default function PlayTab({ pet, species, breed, history, onTeach, onUpdat
         wardrobe={game.wardrobe}
         bank={game.bank}
         storeState={store}
-        onColour={(c) => updateGame((g) => ({ ...g, wardrobe: setColour(g.wardrobe, c) }))}
-        onBuy={(id) => updateGame((g) => ({ ...g, ...buy(g.wardrobe, g.bank, id) }))}
-        onWear={(id) => updateGame((g) => ({ ...g, wardrobe: toggleWear(g.wardrobe, id) }))}
-        onBuyCharacter={(id) => {
+        onSelectPet={(id) => {
+          track('character_equipped', { id });
+          updateGame((g) => ({ ...g, wardrobe: selectSidePet(g.wardrobe, id) }));
+        }}
+        onBuyPet={(id) => {
           updateGame((g) => {
-            const res = buyCharacter(g.wardrobe, g.bank, id);
+            const res = buySidePet(g.wardrobe, g.bank, id);
             if (res.bank !== g.bank) track('character_unlocked', { id, method: 'treats' });
             return { ...g, ...res };
           });
         }}
-        onEquipCharacter={(id) => {
-          if (id == null) track('character_unequipped', {});
-          else track('character_equipped', { id });
-          updateGame((g) => ({ ...g, wardrobe: equipCharacter(g.wardrobe, id) }));
-        }}
-        onViewCharacter={(id) => track('character_viewed', { id })}
-        onTryCharacter={(id) => track('character_tried', { id })}
+        onViewPet={(id) => track('character_viewed', { id })}
+        onTryPet={(id) => track('character_tried', { id })}
         onBack={() => setScreen({ name: 'hub' })}
         focusPacks={Boolean(screen.packs)}
       />
@@ -832,12 +834,12 @@ export default function PlayTab({ pet, species, breed, history, onTeach, onUpdat
         premium={premium}
         onFinish={finish}
         onQuit={(r) => {
-          track('run_end', {
+          track('run_quit', {
             mode: runModeFor(screen.stage),
             stage_id: screen.stage.id,
-            seconds: r?.seconds || 0,
-            first_run: (screen.runNumber || 0) === 1,
-            ended_by: 'quit'
+            place: r?.place || screen.stage?.theme || 'home',
+            ms_bucket: msBucket(Math.round((r?.seconds || 0) * 1000)),
+            distance_bucket: distanceBucket(r?.distanceMetres || 0)
           });
           setScreen({ name: 'hub' });
         }}
@@ -969,7 +971,7 @@ export default function PlayTab({ pet, species, breed, history, onTeach, onUpdat
                 {t('game.share.ranPlace', {
                   petName: pet.name,
                   distance: screen.result.distanceMetres || 0,
-                  place: placeName(t, screen.stage?.theme)
+                  place: placeName(t, screen.result.place || screen.stage?.theme || 'home')
                 })}
               </Text>
               <View style={s.row}>
@@ -999,10 +1001,10 @@ export default function PlayTab({ pet, species, breed, history, onTeach, onUpdat
           faceUri={faceUri}
           score={screen.result.score}
           distance={screen.result.distanceMetres || 0}
-          place={placeName(t, screen.stage?.theme)}
-          theme={screen.stage?.theme || 'garden'}
+          place={placeName(t, screen.result.place || screen.stage?.theme || 'home')}
+          theme={screen.result.place || screen.stage?.theme || 'home'}
           isChase={Boolean(screen.result.chase)}
-          chaserLabel={t(screen.stage?.chaser?.nameKey || 'game.chaser.bath')}
+          chaserLabel={t(screen.stage?.chaser?.nameKey || 'game.chaser.vacuum')}
         />
         {modals}
       </>
@@ -1094,6 +1096,16 @@ export default function PlayTab({ pet, species, breed, history, onTeach, onUpdat
           </View>
         </Sticker>
       )}
+
+      {refundNotice > 0 ? (
+        <Pressable onPress={() => setRefundNotice(0)} accessibilityRole="button" style={{ marginTop: 12 }}>
+          <Sticker radius={18} color={C.mint} innerStyle={s.notice}>
+            <Text style={s.noticeText}>
+              {t('game.wardrobe.refundNotice', { n: refundNotice, emoji: treatEmoji })}
+            </Text>
+          </Sticker>
+        </Pressable>
+      ) : null}
 
       {screen.notice ? (
         <Sticker radius={18} color={C.mint} style={{ marginTop: 12 }} innerStyle={s.notice}>
@@ -1189,9 +1201,9 @@ export default function PlayTab({ pet, species, breed, history, onTeach, onUpdat
 
 // The day's photo challenge, offered on the hub and after a stage. Optional.
 // The translated name of a stage's place ("Garden", "Park" ...), falling back to Garden.
-const PLACE_IDS = ['garden', 'park', 'beach', 'braai', 'vet', 'home'];
+const PLACE_IDS = ['home', 'park', 'garden', 'beach', 'braai', 'vet'];
 function placeName(t, theme) {
-  return t(`game.place.${PLACE_IDS.includes(theme) ? theme : 'garden'}`);
+  return t(`game.place.${PLACE_IDS.includes(theme) ? theme : 'home'}`);
 }
 
 function PhotoCard({ pet, situation, onPress }) {

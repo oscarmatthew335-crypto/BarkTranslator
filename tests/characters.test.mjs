@@ -14,7 +14,7 @@ import {
   effectiveEquipped,
   characterNudge
 } from '../src/game/characters.js';
-import { emptyWardrobe } from '../src/game/wardrobe.js';
+import { SIDE_PETS, PET_PRICES, emptyWardrobe } from '../src/game/wardrobe.js';
 import { petGame, emptyGameState } from '../src/game/gameStore.js';
 import { CHAR_GOLD_PRODUCT_ID, CHARACTER_PRODUCTS, ALL_PRODUCT_IDS } from '../src/game/storeItems.js';
 import { isProductPurchase, isPendingPurchase } from '../src/game/purchases.js';
@@ -113,11 +113,13 @@ test('characters: blocked slots are hidden while worn and restored when switchin
   assert.deepEqual(effectiveEquipped(myPet, null), w.equipped);
 });
 
-test('characters: encouragement nudge triggers within 20% of cheapest locked treat character', () => {
-  const base = emptyWardrobe({ species: 'dog' }); // cheapest is char-zebra (900)
-  assert.equal(characterNudge(base, 719), null);
-  assert.deepEqual(characterNudge(base, 720), { character: getCharacter('char-zebra'), remaining: 180 });
-  assert.equal(characterNudge(base, 900), null);
+test('characters: encouragement nudge triggers within 20% of cheapest locked treat breed', () => {
+  const base = emptyWardrobe({ species: 'dog' }); // cheapest locked dog is dog_dalmatian (300)
+  assert.equal(characterNudge(base, 239, 'dog'), null);
+  const nudged = characterNudge(base, 240, 'dog');
+  assert.equal(nudged?.character?.id, 'dog_dalmatian');
+  assert.equal(nudged?.remaining, PET_PRICES.tier1 - 240);
+  assert.equal(characterNudge(base, 300, 'dog'), null);
 });
 
 test('characters: analytics events allowed and payloads strip pet names; share headline formats character', () => {
@@ -140,14 +142,16 @@ test('characters: analytics events allowed and payloads strip pet names; share h
   );
 });
 
-test('characters: all 6 characters x 2 species x 4 poses are supported in data and PetSprite', () => {
-  const spriteSrc = fs.readFileSync(new URL('../src/components/game/PetSprite.js', import.meta.url), 'utf8');
-  for (const ch of CHARACTERS) {
-    assert.equal(ch.species.includes('dog'), true);
-    assert.equal(ch.species.includes('cat'), true);
-    assert.equal(spriteSrc.includes(`'${ch.parts}'`), true, `PetSprite handles ${ch.parts}`);
-    for (const pose of ['run', 'jump', 'duck', 'hurt']) {
-      assert.ok(pose);
+test('characters: all 10 side-scroller breeds x 6 poses exist in assets, anchors, and sideArt', () => {
+  const sideArtSrc = fs.readFileSync(new URL('../src/components/game/sideArt.js', import.meta.url), 'utf8');
+  const anchors = JSON.parse(fs.readFileSync(new URL('../assets/sprites/side/anchors.json', import.meta.url), 'utf8'));
+  assert.equal(SIDE_PETS.length, 10);
+  for (const p of SIDE_PETS) {
+    assert.ok(sideArtSrc.includes(`${p.id}:`), `sideArt lists ${p.id}`);
+    assert.ok(anchors[p.id], `anchors has ${p.id}`);
+    for (const pose of ['ride', 'push', 'ollie', 'duck', 'bonked', 'wave']) {
+      assert.ok(anchors[p.id][pose], `${p.id} missing anchor ${pose}`);
+      assert.ok(fs.existsSync(new URL(`../assets/sprites/side/${p.id}_${pose}.png`, import.meta.url)), `${p.id}_${pose}.png missing`);
     }
   }
 });

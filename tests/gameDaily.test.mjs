@@ -269,7 +269,7 @@ test('counts made at the same moment are all kept (none overwrite another)', asy
   assert.equal(now.questionsAsked, 3);
 });
 
-test('streak rewards table and Day 7 Week Champ gold board unlock', () => {
+test('streak rewards table and Day 7 bonus treats (retired board-gold returns null)', () => {
   assert.deepEqual(STREAK_REWARDS, { 1: 10, 2: 15, 3: 20, 5: 30, 7: 50 });
   assert.deepEqual(streakRewardFor(1), { treats: 10, item: null });
   assert.deepEqual(streakRewardFor(2), { treats: 15, item: null });
@@ -277,21 +277,15 @@ test('streak rewards table and Day 7 Week Champ gold board unlock', () => {
   assert.deepEqual(streakRewardFor(4), { treats: 0, item: null });
   assert.deepEqual(streakRewardFor(5), { treats: 30, item: null });
   assert.deepEqual(streakRewardFor(6), { treats: 0, item: null });
-  assert.deepEqual(streakRewardFor(7), { treats: 50, item: STREAK_DAY7_ITEM });
+  assert.deepEqual(streakRewardFor(7), { treats: 50, item: null });
 
   assert.deepEqual(nextStreakReward(0), { day: 1, treats: 10, item: null });
   assert.deepEqual(nextStreakReward(1), { day: 2, treats: 15, item: null });
   assert.deepEqual(nextStreakReward(3), { day: 5, treats: 30, item: null });
-  assert.deepEqual(nextStreakReward(5), { day: 7, treats: 50, item: STREAK_DAY7_ITEM });
+  assert.deepEqual(nextStreakReward(5), { day: 7, treats: 50, item: null });
   assert.equal(nextStreakReward(7), null);
 
-  let w = emptyWardrobe({ species: 'dog' });
-  assert.equal(STREAK_DAY7_ITEM, 'board-gold');
-  assert.equal(canBuy(w, 9999, STREAK_DAY7_ITEM), false, 'the gold board is streak-only, not bought with treats');
-  w = unlockItem(w, STREAK_DAY7_ITEM);
-  assert.ok(w.owned.includes(STREAK_DAY7_ITEM));
-  w = toggleWear(w, STREAK_DAY7_ITEM);
-  assert.equal(w.equipped.board, STREAK_DAY7_ITEM);
+  assert.equal(STREAK_DAY7_ITEM, null);
 });
 
 test('local streak reminders: off by default, streak >= 2, not played today, at most one per day at 18:00 local', async () => {

@@ -2,12 +2,12 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { C, F, INK_WIDTH, R, S } from '../../theme';
 import { useI18n } from '../../i18n';
-import { stagesFor, endlessStage, chaseStage, chaserFor, earnedMilestones } from '../../game/stages';
+import { stagesFor, endlessStage, chaseStage, chaserFor, earnedMilestones, CHASE_ENABLED, PLACE_EMOJIS } from '../../game/stages';
 import { isUnlocked } from '../../game/progress';
 import { Sticker } from '../ui';
 import { THEMES } from './Scenery';
 
-const PLACE_EMOJI = { garden: '🌻', park: '🌳', beach: '🏖️', braai: '🔥', vet: '🩺', home: '🏠' };
+const PLACE_EMOJI = PLACE_EMOJIS;
 
 export function Stars({ n, size = 16 }) {
   return (
@@ -59,6 +59,7 @@ export function ModeCards({ species, bestScores = {}, livesStatus = null, onPlay
         </Sticker>
       </Pressable>
 
+      {CHASE_ENABLED ? (
       <Pressable
         onPress={() => onPlay(chase)}
         style={[s.modeNode, { backgroundColor: C.pink }, S.card]}
@@ -85,6 +86,7 @@ export function ModeCards({ species, bestScores = {}, livesStatus = null, onPlay
           </Text>
         </View>
       </Pressable>
+      ) : null}
     </View>
   );
 }

@@ -1,0 +1,562 @@
+{
+  "dog_golden": {
+    "ride": {
+      "file": "dog_golden_ride.png",
+      "w": 179,
+      "h": 165,
+      "cx": 89.9,
+      "baselineY": 163
+    },
+    "push": {
+      "file": "dog_golden_push.png",
+      "w": 180,
+      "h": 160,
+      "cx": 90.2,
+      "baselineY": 158
+    },
+    "ollie": {
+      "file": "dog_golden_ollie.png",
+      "w": 172,
+      "h": 196,
+      "cx": 57.1,
+      "baselineY": 194
+    },
+    "duck": {
+      "file": "dog_golden_duck.png",
+      "w": 196,
+      "h": 128,
+      "cx": 105.7,
+      "baselineY": 126
+    },
+    "bonked": {
+      "file": "dog_golden_bonked.png",
+      "w": 179,
+      "h": 198,
+      "cx": 81.2,
+      "baselineY": 196
+    },
+    "wave": {
+      "file": "dog_golden_wave.png",
+      "w": 180,
+      "h": 170,
+      "cx": 90.6,
+      "baselineY": 168
+    }
+  },
+  "dog_dalmatian": {
+    "ride": {
+      "file": "dog_dalmatian_ride.png",
+      "w": 179,
+      "h": 162,
+      "cx": 89.8,
+      "baselineY": 160
+    },
+    "push": {
+      "file": "dog_dalmatian_push.png",
+      "w": 179,
+      "h": 158,
+      "cx": 89.2,
+      "baselineY": 156
+    },
+    "ollie": {
+      "file": "dog_dalmatian_ollie.png",
+      "w": 167,
+      "h": 198,
+      "cx": 51.8,
+      "baselineY": 196
+    },
+    "duck": {
+      "file": "dog_dalmatian_duck.png",
+      "w": 191,
+      "h": 131,
+      "cx": 101.2,
+      "baselineY": 129
+    },
+    "bonked": {
+      "file": "dog_dalmatian_bonked.png",
+      "w": 179,
+      "h": 198,
+      "cx": 86.1,
+      "baselineY": 196
+    },
+    "wave": {
+      "file": "dog_dalmatian_wave.png",
+      "w": 181,
+      "h": 169,
+      "cx": 90.7,
+      "baselineY": 167
+    }
+  },
+  "dog_tan_cream": {
+    "ride": {
+      "file": "dog_tan_cream_ride.png",
+      "w": 179,
+      "h": 163,
+      "cx": 89.6,
+      "baselineY": 161
+    },
+    "push": {
+      "file": "dog_tan_cream_push.png",
+      "w": 179,
+      "h": 159,
+      "cx": 89.5,
+      "baselineY": 157
+    },
+    "ollie": {
+      "file": "dog_tan_cream_ollie.png",
+      "w": 171,
+      "h": 198,
+      "cx": 56.0,
+      "baselineY": 196
+    },
+    "duck": {
+      "file": "dog_tan_cream_duck.png",
+      "w": 192,
+      "h": 132,
+      "cx": 101.8,
+      "baselineY": 130
+    },
+    "bonked": {
+      "file": "dog_tan_cream_bonked.png",
+      "w": 179,
+      "h": 198,
+      "cx": 84.9,
+      "baselineY": 196
+    },
+    "wave": {
+      "file": "dog_tan_cream_wave.png",
+      "w": 182,
+      "h": 170,
+      "cx": 91.6,
+      "baselineY": 168
+    }
+  },
+  "dog_black_lab": {
+    "ride": {
+      "file": "dog_black_lab_ride.png",
+      "w": 180,
+      "h": 165,
+      "cx": 90.5,
+      "baselineY": 163
+    },
+    "push": {
+      "file": "dog_black_lab_push.png",
+      "w": 180,
+      "h": 160,
+      "cx": 90.2,
+      "baselineY": 158
+    },
+    "ollie": {
+      "file": "dog_black_lab_ollie.png",
+      "w": 172,
+      "h": 196,
+      "cx": 57.1,
+      "baselineY": 194
+    },
+    "duck": {
+      "file": "dog_black_lab_duck.png",
+      "w": 196,
+      "h": 128,
+      "cx": 105.3,
+      "baselineY": 126
+    },
+    "bonked": {
+      "file": "dog_black_lab_bonked.png",
+      "w": 179,
+      "h": 198,
+      "cx": 81.3,
+      "baselineY": 196
+    },
+    "wave": {
+      "file": "dog_black_lab_wave.png",
+      "w": 180,
+      "h": 170,
+      "cx": 90.8,
+      "baselineY": 168
+    }
+  },
+  "dog_gold": {
+    "ride": {
+      "file": "dog_gold_ride.png",
+      "w": 179,
+      "h": 165,
+      "cx": 89.5,
+      "baselineY": 163
+    },
+    "push": {
+      "file": "dog_gold_push.png",
+      "w": 180,
+      "h": 160,
+      "cx": 90.1,
+      "baselineY": 158
+    },
+    "ollie": {
+      "file": "dog_gold_ollie.png",
+      "w": 172,
+      "h": 196,
+      "cx": 57.0,
+      "baselineY": 194
+    },
+    "duck": {
+      "file": "dog_gold_duck.png",
+      "w": 196,
+      "h": 128,
+      "cx": 105.8,
+      "baselineY": 126
+    },
+    "bonked": {
+      "file": "dog_gold_bonked.png",
+      "w": 179,
+      "h": 198,
+      "cx": 81.2,
+      "baselineY": 196
+    },
+    "wave": {
+      "file": "dog_gold_wave.png",
+      "w": 180,
+      "h": 170,
+      "cx": 90.7,
+      "baselineY": 168
+    }
+  },
+  "cat_grey_tabby": {
+    "ride": {
+      "file": "cat_grey_tabby_ride.png",
+      "w": 185,
+      "h": 172,
+      "cx": 94.4,
+      "baselineY": 170
+    },
+    "push": {
+      "file": "cat_grey_tabby_push.png",
+      "w": 191,
+      "h": 169,
+      "cx": 101.5,
+      "baselineY": 167
+    },
+    "ollie": {
+      "file": "cat_grey_tabby_ollie.png",
+      "w": 182,
+      "h": 208,
+      "cx": 67.6,
+      "baselineY": 206
+    },
+    "duck": {
+      "file": "cat_grey_tabby_duck.png",
+      "w": 200,
+      "h": 130,
+      "cx": 106.6,
+      "baselineY": 128
+    },
+    "bonked": {
+      "file": "cat_grey_tabby_bonked.png",
+      "w": 181,
+      "h": 199,
+      "cx": 79.3,
+      "baselineY": 197
+    },
+    "wave": {
+      "file": "cat_grey_tabby_wave.png",
+      "w": 181,
+      "h": 177,
+      "cx": 90.9,
+      "baselineY": 175
+    }
+  },
+  "cat_ginger_tabby": {
+    "ride": {
+      "file": "cat_ginger_tabby_ride.png",
+      "w": 185,
+      "h": 172,
+      "cx": 94.2,
+      "baselineY": 170
+    },
+    "push": {
+      "file": "cat_ginger_tabby_push.png",
+      "w": 191,
+      "h": 169,
+      "cx": 101.9,
+      "baselineY": 167
+    },
+    "ollie": {
+      "file": "cat_ginger_tabby_ollie.png",
+      "w": 182,
+      "h": 208,
+      "cx": 67.7,
+      "baselineY": 206
+    },
+    "duck": {
+      "file": "cat_ginger_tabby_duck.png",
+      "w": 200,
+      "h": 130,
+      "cx": 106.6,
+      "baselineY": 128
+    },
+    "bonked": {
+      "file": "cat_ginger_tabby_bonked.png",
+      "w": 181,
+      "h": 199,
+      "cx": 79.3,
+      "baselineY": 197
+    },
+    "wave": {
+      "file": "cat_ginger_tabby_wave.png",
+      "w": 181,
+      "h": 178,
+      "cx": 91.0,
+      "baselineY": 176
+    }
+  },
+  "cat_calico": {
+    "ride": {
+      "file": "cat_calico_ride.png",
+      "w": 185,
+      "h": 172,
+      "cx": 94.2,
+      "baselineY": 170
+    },
+    "push": {
+      "file": "cat_calico_push.png",
+      "w": 191,
+      "h": 169,
+      "cx": 101.8,
+      "baselineY": 167
+    },
+    "ollie": {
+      "file": "cat_calico_ollie.png",
+      "w": 182,
+      "h": 208,
+      "cx": 67.6,
+      "baselineY": 206
+    },
+    "duck": {
+      "file": "cat_calico_duck.png",
+      "w": 200,
+      "h": 130,
+      "cx": 106.7,
+      "baselineY": 128
+    },
+    "bonked": {
+      "file": "cat_calico_bonked.png",
+      "w": 181,
+      "h": 199,
+      "cx": 79.3,
+      "baselineY": 197
+    },
+    "wave": {
+      "file": "cat_calico_wave.png",
+      "w": 181,
+      "h": 177,
+      "cx": 91.2,
+      "baselineY": 175
+    }
+  },
+  "cat_tuxedo": {
+    "ride": {
+      "file": "cat_tuxedo_ride.png",
+      "w": 185,
+      "h": 172,
+      "cx": 94.3,
+      "baselineY": 170
+    },
+    "push": {
+      "file": "cat_tuxedo_push.png",
+      "w": 191,
+      "h": 168,
+      "cx": 101.5,
+      "baselineY": 166
+    },
+    "ollie": {
+      "file": "cat_tuxedo_ollie.png",
+      "w": 182,
+      "h": 208,
+      "cx": 67.8,
+      "baselineY": 206
+    },
+    "duck": {
+      "file": "cat_tuxedo_duck.png",
+      "w": 200,
+      "h": 130,
+      "cx": 106.6,
+      "baselineY": 128
+    },
+    "bonked": {
+      "file": "cat_tuxedo_bonked.png",
+      "w": 181,
+      "h": 199,
+      "cx": 80.7,
+      "baselineY": 197
+    },
+    "wave": {
+      "file": "cat_tuxedo_wave.png",
+      "w": 181,
+      "h": 177,
+      "cx": 91.0,
+      "baselineY": 175
+    }
+  },
+  "cat_gold": {
+    "ride": {
+      "file": "cat_gold_ride.png",
+      "w": 185,
+      "h": 172,
+      "cx": 94.2,
+      "baselineY": 170
+    },
+    "push": {
+      "file": "cat_gold_push.png",
+      "w": 191,
+      "h": 169,
+      "cx": 101.9,
+      "baselineY": 167
+    },
+    "ollie": {
+      "file": "cat_gold_ollie.png",
+      "w": 182,
+      "h": 208,
+      "cx": 67.6,
+      "baselineY": 206
+    },
+    "duck": {
+      "file": "cat_gold_duck.png",
+      "w": 200,
+      "h": 130,
+      "cx": 106.9,
+      "baselineY": 128
+    },
+    "bonked": {
+      "file": "cat_gold_bonked.png",
+      "w": 181,
+      "h": 199,
+      "cx": 79.2,
+      "baselineY": 197
+    },
+    "wave": {
+      "file": "cat_gold_wave.png",
+      "w": 181,
+      "h": 177,
+      "cx": 91.0,
+      "baselineY": 175
+    }
+  },
+  "_backgrounds": {
+    "bg_lounge_wall": {
+      "w": 1370,
+      "h": 420
+    },
+    "bg_lounge_floor": {
+      "w": 1266,
+      "h": 180
+    },
+    "bg_park_sky": {
+      "w": 1425,
+      "h": 420
+    },
+    "bg_park_floor": {
+      "w": 1175,
+      "h": 180
+    }
+  },
+  "_props": {
+    "home": [
+      {
+        "id": "home_sideboard",
+        "file": "props/home_sideboard.png",
+        "w": 150,
+        "h": 167
+      },
+      {
+        "id": "home_armchair",
+        "file": "props/home_armchair.png",
+        "w": 144,
+        "h": 128
+      },
+      {
+        "id": "home_sofa_table",
+        "file": "props/home_sofa_table.png",
+        "w": 254,
+        "h": 139
+      },
+      {
+        "id": "home_basket",
+        "file": "props/home_basket.png",
+        "w": 60,
+        "h": 84
+      },
+      {
+        "id": "home_bed",
+        "file": "props/home_bed.png",
+        "w": 77,
+        "h": 45
+      },
+      {
+        "id": "home_heater",
+        "file": "props/home_heater.png",
+        "w": 57,
+        "h": 84
+      },
+      {
+        "id": "home_lamp",
+        "file": "props/home_lamp.png",
+        "w": 51,
+        "h": 167
+      }
+    ],
+    "park": [
+      {
+        "id": "park_bench_slat",
+        "file": "props/park_bench_slat.png",
+        "w": 147,
+        "h": 136
+      },
+      {
+        "id": "park_bin_wood",
+        "file": "props/park_bin_wood.png",
+        "w": 43,
+        "h": 68
+      },
+      {
+        "id": "park_aloe",
+        "file": "props/park_aloe.png",
+        "w": 77,
+        "h": 101
+      },
+      {
+        "id": "park_bench_flat",
+        "file": "props/park_bench_flat.png",
+        "w": 120,
+        "h": 72
+      },
+      {
+        "id": "park_sign",
+        "file": "props/park_sign.png",
+        "w": 53,
+        "h": 88
+      },
+      {
+        "id": "park_birdbath",
+        "file": "props/park_birdbath.png",
+        "w": 67,
+        "h": 121
+      },
+      {
+        "id": "park_bench_straight",
+        "file": "props/park_bench_straight.png",
+        "w": 143,
+        "h": 100
+      },
+      {
+        "id": "park_bin_green",
+        "file": "props/park_bin_green.png",
+        "w": 51,
+        "h": 87
+      },
+      {
+        "id": "park_bikerack",
+        "file": "props/park_bikerack.png",
+        "w": 114,
+        "h": 58
+      }
+    ]
+  }
+}

@@ -4,8 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const require = createRequire(import.meta.url);
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function walk(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -59,5 +63,42 @@ test('named imports from our own files all exist', () => {
 test('the end card names the place without the stages PLACES list', () => {
   const src = fs.readFileSync(path.join(ROOT, 'src/components/game/PlayTab.js'), 'utf8');
   assert.equal(/PLACES\[/.test(src), false);
-  assert.ok((src.match(/placeName\(t, screen\.stage\?\.theme\)/g) || []).length >= 3);
+  assert.ok((src.match(/placeName\(t,/g) || []).length >= 3);
+});
+
+test('no JS file in App.js, index.js, or src/ references an undefined identifier', () => {
+  const parser = require('@babel/parser');
+  const travMod = require('@babel/traverse');
+  const traverse = travMod.default || travMod;
+  const GLOBALS = new Set([
+    'undefined', 'null', 'NaN', 'Infinity', 'console', 'Math', 'Number', 'String', 'Boolean',
+    'Object', 'Array', 'Set', 'Map', 'WeakMap', 'WeakSet', 'Date', 'RegExp', 'Error', 'TypeError',
+    'RangeError', 'Promise', 'JSON', 'Symbol', 'BigInt', 'Int8Array', 'Uint8Array', 'Int16Array',
+    'Uint16Array', 'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array', 'ArrayBuffer',
+    'DataView', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'Intl',
+    'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'decodeURIComponent',
+    'encodeURI', 'decodeURI', 'atob', 'btoa', 'setTimeout', 'clearTimeout', 'setInterval',
+    'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'queueMicrotask',
+    'fetch', 'Headers', 'Request', 'Response', 'FormData', 'Blob', 'File', 'AbortController',
+    'globalThis', 'global', 'window', 'document', 'navigator', 'process', 'require', 'module',
+    'exports', '__DEV__', '__dirname', '__filename', 'Buffer', 'React'
+  ]);
+  const files = [path.join(ROOT, 'App.js'), path.join(ROOT, 'index.js'), ...walk(path.join(ROOT, 'src'))];
+  const undefs = [];
+  for (const f of files) {
+    const code = fs.readFileSync(f, 'utf8');
+    const ast = parser.parse(code, { sourceType: 'module', plugins: ['jsx'] });
+    traverse(ast, {
+      ReferencedIdentifier(p) {
+        const name = p.node.name;
+        if (GLOBALS.has(name)) return;
+        if (p.scope.hasBinding(name)) return;
+        if (p.parentPath.isJSXOpeningElement() || p.parentPath.isJSXClosingElement()) {
+          if (name[0] === name[0].toLowerCase()) return;
+        }
+        undefs.push(`${path.relative(ROOT, f)}:${p.node.loc?.start?.line} -> ${name}`);
+      }
+    });
+  }
+  assert.deepEqual(undefs, []);
 });

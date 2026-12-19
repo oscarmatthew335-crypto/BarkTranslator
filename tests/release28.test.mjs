@@ -147,12 +147,11 @@ test('2.8 Zoomies: 4s duration, smashes obstacles as near miss, magnetises treat
   assert.ok(expired.invuln >= ZOOMIES_END_INVULN_S - 0.05);
 });
 
-test('2.8 surprise obstacles: gated to stage 4+ or endless >= 500m (5000 units)', () => {
+test('2.8 surprise obstacles: gated after stage 0 (Lounge -> Park+) or endless >= 500m (5000 units)', () => {
   const dogStages = stagesFor('dog');
+  assert.equal(dogStages.length, 2);
   assert.equal(isSurpriseObstacleAllowed(dogStages[0], 'catDash', 0), false);
-  assert.equal(isSurpriseObstacleAllowed(dogStages[2], 'bird', 0), false);
-  assert.equal(isSurpriseObstacleAllowed(dogStages[3], 'catDash', 0), true);
-  assert.equal(isSurpriseObstacleAllowed(dogStages[4], 'bird', 0), true);
+  assert.equal(isSurpriseObstacleAllowed(dogStages[1], 'bird', 0), true);
 
   const endless = endlessStage('dog');
   assert.equal(SURPRISE_ENDLESS_DIST, 5000);

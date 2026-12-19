@@ -1,6 +1,8 @@
-// Unlockable character skins: full-body SVG looks worn by the player's own pet.
-// All cosmetic — no speed, score or treat bonuses.
+import { petsForSpecies, getSidePet, isSidePetOwned } from './wardrobe';
 
+// Unlockable character skins metadata (kept for backwards compatibility with
+// saved data & `char_gold` purchase flows; v4.0 side-scroller uses SIDE_PETS
+// in src/game/wardrobe.js).
 export const CHARACTERS = [
   {
     id: 'char-cyber',
@@ -119,18 +121,18 @@ export function effectiveEquipped(wardrobe, characterId) {
   return out;
 }
 
-export function cheapestLockedTreatCharacter(wardrobe) {
-  const locked = CHARACTERS.filter((c) => c.price != null && !c.productId && !isCharacterOwned(wardrobe, c.id));
-  if (!locked.length) return null;
-  return locked.slice().sort((a, b) => a.price - b.price)[0];
+export function cheapestLockedTreatCharacter(wardrobe, species = 'dog') {
+  const lockedPets = petsForSpecies(species).filter((p) => p.price != null && p.price > 0 && !p.productId && !isSidePetOwned(wardrobe, p.id));
+  if (!lockedPets.length) return null;
+  return lockedPets.slice().sort((a, b) => a.price - b.price)[0];
 }
 
-export function characterNudge(wardrobe, bank) {
-  const ch = cheapestLockedTreatCharacter(wardrobe);
-  if (!ch) return null;
+export function characterNudge(wardrobe, bank, species = 'dog') {
+  const petOpt = cheapestLockedTreatCharacter(wardrobe, species);
+  if (!petOpt) return null;
   const b = Math.max(0, Math.floor(Number(bank) || 0));
-  if (b < ch.price && b >= Math.ceil(ch.price * 0.8)) {
-    return { character: ch, remaining: ch.price - b };
+  if (b < petOpt.price && b >= Math.ceil(petOpt.price * 0.8)) {
+    return { character: petOpt, remaining: petOpt.price - b };
   }
   return null;
 }

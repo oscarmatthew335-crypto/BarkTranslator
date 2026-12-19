@@ -7,11 +7,8 @@ import {
   buildLevel,
   currentSpeed,
   jumpDistance,
-  laneLean,
   warmupDist,
-  LANE_EASE_S,
-  FIRST_RUN_SPEED,
-  LANES,
+  FIRST_RUN_SPEED
 } from '../src/game/engine.js';
 import { PATTERNS, hasClearPath, patternsFor, difficultyFor } from '../src/game/chunks.js';
 import { OBSTACLES, endlessStage, chaseStage, stagesFor } from '../src/game/stages.js';
@@ -26,65 +23,7 @@ function runFor(run, secs, input = {}) {
   return r;
 }
 
-test('a lane change eases out and lands in 0.14 s (one frame either way)', () => {
-  let r = newRun(quiet(endlessStage('dog')), { seed: 3 });
-  r = step(r, DT, { laneRight: true });
-  let frames = 1;
-  while (r.player.lanePos !== 1 && frames < 60) {
-    r = step(r, DT, {});
-    frames += 1;
-  }
-  assert.equal(r.player.lanePos, 1);
-  assert.ok(Math.abs(frames * DT - LANE_EASE_S) <= DT + 1e-9, `took ${frames * DT}s`);
-});
-
-test('the ease is fast at the start: over half way after a third of the time', () => {
-  let r = newRun(quiet(endlessStage('dog')), { seed: 3 });
-  r = step(r, DT, { laneRight: true });
-  r = runFor(r, LANE_EASE_S / 3 - DT);
-  assert.ok(r.player.lanePos > 0.5, String(r.player.lanePos));
-});
-
-test('a second swipe mid-move retargets from where the pet is, with no snap back', () => {
-  let r = newRun(quiet(endlessStage('dog')), { seed: 3 });
-  r = step(r, DT, { laneRight: true });
-  r = step(r, DT, {});
-  const mid = r.player.lanePos;
-  assert.ok(mid > 0 && mid < 1);
-  r = step(r, DT, { laneLeft: true });
-  assert.equal(r.player.targetLane, 0);
-  assert.ok(r.player.lanePos <= mid + 1e-9 && r.player.lanePos > 0, 'carries on from the current spot');
-  r = runFor(r, 0.3);
-  assert.equal(r.player.lanePos, 0);
-});
-
-test('a swipe during a lane change is kept: two quick swipes reach the far lane', () => {
-  let r = newRun(quiet(endlessStage('dog')), { seed: 3 });
-  r = step(r, DT, { laneLeft: true });
-  r = step(r, DT, {});
-  r = step(r, DT, { laneRight: true });
-  r = step(r, DT, { laneRight: true });
-  r = runFor(r, 0.3);
-  assert.equal(r.player.lanePos, 1);
-});
-
-test('the lean peaks early (about 12 degrees) and is 0 when the pet arrives', () => {
-  let r = newRun(quiet(endlessStage('dog')), { seed: 3 });
-  r = step(r, DT, { laneRight: true });
-  let peak = 0;
-  let peakAt = 0;
-  for (let i = 1; i < 20; i++) {
-    const lean = laneLean(r.player);
-    if (lean > peak) {
-      peak = lean;
-      peakAt = r.player.laneT;
-    }
-    r = step(r, DT, {});
-  }
-  assert.ok(peak > 10 && peak <= 12.01, String(peak));
-  assert.ok(peakAt < LANE_EASE_S / 2);
-  assert.equal(laneLean(r.player), 0);
-});
+// Single-track side-scroller: jump and duck replace 3-lane switching.
 
 test('take-off and landing are timed for the squash and stretch', () => {
   let r = newRun(quiet(endlessStage('dog')), { seed: 3 });
@@ -154,8 +93,8 @@ test('a first run ever is 85% speed during the warm-up, then normal', () => {
 
 // ---------- designed patterns ----------
 
-test('there are at least 12 patterns, each with a difficulty from 1 to 5', () => {
-  assert.ok(PATTERNS.length >= 12);
+test('there are at least 10 single-track patterns, each with a difficulty from 1 to 5', () => {
+  assert.ok(PATTERNS.length >= 10);
   for (const p of PATTERNS) assert.ok(p.difficulty >= 1 && p.difficulty <= 5, p.id);
   assert.equal(new Set(PATTERNS.map((p) => p.id)).size, PATTERNS.length);
 });
@@ -163,16 +102,21 @@ test('there are at least 12 patterns, each with a difficulty from 1 to 5', () =>
 test('every pattern leaves a clear path at the slowest and fastest speeds', () => {
   for (const speed of [210, 285, 415]) {
     for (const p of PATTERNS) {
-      assert.ok(hasClearPath(p, { jd: jumpDistance(speed), speed, laneS: LANE_EASE_S, w: 58 }), `${p.id} at ${speed}`);
+      assert.ok(hasClearPath(p, { jd: jumpDistance(speed), speed, w: 58 }), `${p.id} at ${speed}`);
     }
   }
 });
 
-test('the path checker does spot a blocked pattern', () => {
-  const wall = { id: 'wall', difficulty: 5, len: 0.4, items: [
-    { at: 0, lane: -1, slot: 'low' }, { at: 0, lane: 0, slot: 'low' }, { at: 0, lane: 1, slot: 'low' },
-    { at: 0.4, lane: -1, slot: 'low' }, { at: 0.4, lane: 0, slot: 'low' }, { at: 0.4, lane: 1, slot: 'low' },
-  ] };
+test('the path checker rejects an impossible double-overlap pattern', () => {
+  const wall = {
+    id: 'wall',
+    difficulty: 5,
+    len: 0.2,
+    items: [
+      { at: 0, slot: 'low' },
+      { at: 0.05, slot: 'high' }
+    ]
+  };
   assert.equal(hasClearPath(wall, { jd: jumpDistance(300), speed: 300 }), false);
 });
 
@@ -207,10 +151,12 @@ test('pattern slots use the stage’s own obstacles', () => {
   }
 });
 
-test('lanes are always -1, 0 or 1', () => {
+test('single-track entities never carry lane offsets', () => {
   const stage = endlessStage('dog');
   for (let seed = 1; seed < 10; seed++) {
-    for (const e of buildChunk(stage, { seed, chunkIndex: 3, startX: 8000 }).entities) assert.ok(LANES.includes(e.trackLane));
+    for (const e of buildChunk(stage, { seed, chunkIndex: 3, startX: 8000 }).entities) {
+      assert.equal(e.trackLane, undefined);
+    }
   }
 });
 

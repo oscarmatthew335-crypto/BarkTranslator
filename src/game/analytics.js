@@ -4,6 +4,7 @@ export const ALLOWED_EVENTS = new Set([
   'tutorial_complete',
   'run_start',
   'run_end',
+  'run_quit',
   'daily_challenge_done',
   'streak_day',
   'ad_rewarded_complete',

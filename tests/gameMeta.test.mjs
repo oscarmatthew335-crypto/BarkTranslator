@@ -198,3 +198,87 @@ test('privacy policies and data-safety.md stay in sync and document the Meta SDK
     'EXPO_PUBLIC_META_CLIENT_TOKEN must never be in eas.json (public repo)'
   );
 });
+
+test('withUnconfiguredSdksDisabled protects builds without Meta or Firebase credentials', () => {
+  const { applyManifestChanges } = require('../plugins/withUnconfiguredSdksDisabled.js');
+  const savedAppId = process.env.EXPO_PUBLIC_META_APP_ID;
+  const savedToken = process.env.EXPO_PUBLIC_META_CLIENT_TOKEN;
+  const savedGoogleServices = process.env.GOOGLE_SERVICES_JSON;
+
+  try {
+    delete process.env.EXPO_PUBLIC_META_APP_ID;
+    delete process.env.EXPO_PUBLIC_META_CLIENT_TOKEN;
+    process.env.GOOGLE_SERVICES_JSON = './non-existent-google-services.json';
+
+    const cfgUnconfigured = appConfigFn();
+    const disablePlugin = cfgUnconfigured.plugins.find(
+      (p) => Array.isArray(p) && p[0] === './plugins/withUnconfiguredSdksDisabled'
+    );
+    assert.deepEqual(disablePlugin, [
+      './plugins/withUnconfiguredSdksDisabled',
+      { disableMeta: true, disableFirebase: true }
+    ]);
+
+    process.env.EXPO_PUBLIC_META_APP_ID = '1715784240586694';
+    process.env.EXPO_PUBLIC_META_CLIENT_TOKEN = 'test_client_token_abc';
+    process.env.GOOGLE_SERVICES_JSON = './app.json';
+
+    const cfgConfigured = appConfigFn();
+    assert.equal(
+      cfgConfigured.plugins.some(
+        (p) => (Array.isArray(p) ? p[0] : p) === './plugins/withUnconfiguredSdksDisabled'
+      ),
+      false,
+      'withUnconfiguredSdksDisabled must be omitted when both Meta and Firebase are configured'
+    );
+
+    const manifest = { $: {}, application: [{}] };
+    applyManifestChanges(manifest, { disableMeta: true, disableFirebase: true });
+
+    assert.equal(manifest.$['xmlns:tools'], 'http://schemas.android.com/tools');
+    const meta = manifest.application[0]['meta-data'];
+    const providers = manifest.application[0].provider;
+
+    assert.equal(
+      meta.find((m) => m.$['android:name'] === 'com.facebook.sdk.AutoInitEnabled')?.$['android:value'],
+      'false'
+    );
+    assert.equal(
+      meta.find((m) => m.$['android:name'] === 'firebase_analytics_collection_deactivated')?.$['android:value'],
+      'true'
+    );
+    assert.deepEqual(
+      providers.find((p) => p.$['android:name'] === 'com.facebook.internal.FacebookInitProvider')?.$,
+      {
+        'android:name': 'com.facebook.internal.FacebookInitProvider',
+        'android:authorities': '${applicationId}.FacebookInitProvider',
+        'tools:node': 'remove'
+      }
+    );
+    assert.deepEqual(
+      providers.find((p) => p.$['android:name'] === 'com.google.firebase.provider.FirebaseInitProvider')?.$,
+      {
+        'android:name': 'com.google.firebase.provider.FirebaseInitProvider',
+        'android:authorities': '${applicationId}.firebaseinitprovider',
+        'tools:node': 'remove'
+      }
+    );
+    assert.deepEqual(
+      providers.find(
+        (p) => p.$['android:name'] === 'io.invertase.firebase.app.ReactNativeFirebaseAppInitProvider'
+      )?.$,
+      {
+        'android:name': 'io.invertase.firebase.app.ReactNativeFirebaseAppInitProvider',
+        'android:authorities': '${applicationId}.reactnativefirebaseappinitprovider',
+        'tools:node': 'remove'
+      }
+    );
+  } finally {
+    if (savedAppId === undefined) delete process.env.EXPO_PUBLIC_META_APP_ID;
+    else process.env.EXPO_PUBLIC_META_APP_ID = savedAppId;
+    if (savedToken === undefined) delete process.env.EXPO_PUBLIC_META_CLIENT_TOKEN;
+    else process.env.EXPO_PUBLIC_META_CLIENT_TOKEN = savedToken;
+    if (savedGoogleServices === undefined) delete process.env.GOOGLE_SERVICES_JSON;
+    else process.env.GOOGLE_SERVICES_JSON = savedGoogleServices;
+  }
+});

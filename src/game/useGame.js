@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadGame, saveGame, petGame, emptyGameState, emptyBestScores, emptyStoreState } from './gameStore';
+import { unlockGoldPet, goldSidePetFor } from './wardrobe';
 
 const listeners = new Set();
 let sharedState = null;
@@ -98,6 +99,40 @@ export default function useGame(pet) {
     [applyUpdate]
   );
 
+  const setGoldOwned = useCallback(
+    (val, { equipSpecies = null } = {}) =>
+      applyUpdate((base) => {
+        const ownedFlag = Boolean(val);
+        const nextPets = {};
+        for (const [k, entry] of Object.entries(base.pets || {})) {
+          const sp = entry?.species === 'cat' ? 'cat' : k.startsWith('cat') ? 'cat' : 'dog';
+          const shouldEquip = ownedFlag && equipSpecies === sp;
+          nextPets[k] = {
+            ...entry,
+            wardrobe: ownedFlag
+              ? unlockGoldPet(entry.wardrobe, sp, { equip: shouldEquip })
+              : entry.wardrobe
+          };
+        }
+        if (pet?.id && !nextPets[pet.id]) {
+          const cur = petGame(base, pet);
+          const sp = pet.species === 'cat' ? 'cat' : 'dog';
+          nextPets[pet.id] = {
+            ...cur,
+            wardrobe: ownedFlag
+              ? unlockGoldPet(cur.wardrobe, sp, { equip: equipSpecies === sp })
+              : cur.wardrobe
+          };
+        }
+        return {
+          ...base,
+          goldOwned: ownedFlag || Boolean(base.goldOwned),
+          pets: nextPets
+        };
+      }),
+    [applyUpdate, pet]
+  );
+
   const setOptions = useCallback(
     (changes) =>
       applyUpdate((base) => ({
@@ -153,6 +188,7 @@ export default function useGame(pet) {
     extraSavers: Math.max(0, Number(state?.extraSavers) || 0),
     store: state?.store || emptyStoreState(),
     premium: Boolean(state?.premium),
+    goldOwned: Boolean(state?.goldOwned),
     options: state?.options || emptyGameState().options,
     updateGame,
     updateLives,
@@ -162,6 +198,7 @@ export default function useGame(pet) {
     updateStore,
     updateGift,
     setPremium,
+    setGoldOwned,
     setOptions
   };
 }

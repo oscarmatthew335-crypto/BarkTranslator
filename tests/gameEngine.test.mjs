@@ -29,7 +29,7 @@ import {
   JUMP_V,
   DOUBLE_JUMP_V,
   MAX_JUMP_HEIGHT,
-  LANES,
+  PLAYER_X,
   resultOf,
   visible,
   PLAYER_H,
@@ -43,7 +43,9 @@ import {
 import {
   STAGES,
   OBSTACLES,
+  VISIBLE_PLACES,
   stagesFor,
+  allStagesFor,
   dailyStage,
   endlessStage,
   chaseStage,
@@ -105,21 +107,24 @@ test('the same seed builds the same level; a different seed a different one', ()
   assert.ok(a.totalTreats > 10);
 });
 
-test('every stage is 45-90 seconds and later stages are faster and busier', () => {
+test('every stage is 45-90 seconds, 2 visible places ship, and 6 total places exist', () => {
   for (const species of ['dog', 'cat']) {
-    const list = stagesFor(species);
-    assert.equal(list.length, 6);
-    list.forEach((s, i) => {
+    const visibleList = stagesFor(species);
+    assert.equal(visibleList.length, 2);
+    assert.deepEqual(visibleList.map((s) => s.theme), VISIBLE_PLACES);
+    const fullList = allStagesFor(species);
+    assert.equal(fullList.length, 6);
+    visibleList.forEach((s, i) => {
       assert.ok(s.seconds >= 45 && s.seconds <= 90, s.id);
       if (i) {
-        assert.ok(s.speed > list[i - 1].speed);
-        assert.ok(s.density > list[i - 1].density);
+        assert.ok(s.speed > visibleList[i - 1].speed);
+        assert.ok(s.density > visibleList[i - 1].density);
       }
     });
   }
   assert.deepEqual(
     STAGES.dog.map((s) => s.theme),
-    ['garden', 'park', 'beach', 'braai', 'vet', 'home']
+    ['home', 'park', 'garden', 'beach', 'braai', 'vet']
   );
 });
 
@@ -127,7 +132,7 @@ test('dog stages use dog obstacles and cat stages cat obstacles', () => {
   const dogTypes = new Set(STAGES.dog.flatMap((s) => Object.keys(s.obstacles)));
   const catTypes = new Set(STAGES.cat.flatMap((s) => Object.keys(s.obstacles)));
   for (const k of ['puddle', 'vacuum', 'sprinkler', 'postman']) assert.ok(dogTypes.has(k), k);
-  for (const k of ['cucumber', 'spray', 'vacuum', 'dog']) assert.ok(catTypes.has(k), k);
+  for (const k of ['cucumber', 'spray', 'vacuum', 'bird']) assert.ok(catTypes.has(k), k);
   assert.ok(!dogTypes.has('cucumber') && !catTypes.has('postman'));
 });
 
@@ -140,12 +145,13 @@ test('gaps between obstacles leave room to land', () => {
 
 // A simple autopilot: jump at low obstacles, duck under high ones.
 function autopilot(run) {
-  const ahead = visible(run).filter((e) => e.kind === 'obstacle' && !e.hit && e.sx + e.w > 50 && e.sx < 160);
+  const ahead = visible(run).filter((e) => e.kind === 'obstacle' && !e.hit && e.sx + e.w > PLAYER_X + 4 && e.sx < PLAYER_X + 200);
   const next = ahead[0];
-  const lead = currentSpeed(run) * 0.3;
+  const speedEff = currentSpeed(run) + (next?.move || 0);
+  const lead = speedEff * 0.24;
   return {
-    jump: Boolean(next && next.lane === 'low' && next.sx - 64 < lead && run.player.height === 0),
-    duck: Boolean(next && next.lane === 'high' && next.sx - 64 < 90)
+    jump: Boolean(next && next.lane === 'low' && next.sx - (PLAYER_X + 40) < lead && run.player.height === 0),
+    duck: Boolean(next && next.lane === 'high' && next.sx - (PLAYER_X + 40) < 90)
   };
 }
 
@@ -191,15 +197,15 @@ test('hearts: each bump costs one; out of hearts loses the stage (no stars), tre
 });
 
 test('harder stages: fewer hearts, faster, busier, and jump-then-duck pairs later on', () => {
-  const [g, park, beach, , , home] = STAGES.dog;
-  assert.equal(g.hearts, 5);
+  const [home, park, g, beach] = STAGES.dog;
+  assert.equal(home.hearts, 5);
   assert.equal(park.hearts, 4);
-  assert.equal(home.hearts, 3);
-  assert.ok(home.speed > g.speed && home.density > g.density);
+  assert.equal(beach.hearts, 3);
+  assert.ok(park.speed > home.speed && park.density > home.density);
   assert.equal(g.combo, 0);
-  const obs = buildLevel(beach, 4).entities.filter((e) => e.kind === 'obstacle');
-  const close = obs.filter((e, i) => i > 0 && e.lane !== obs[i - 1].lane && e.x - (obs[i - 1].x + obs[i - 1].w) < 400);
-  assert.ok(close.length > 0, 'Beach has some pairs');
+  const obs = buildLevel(park, 4).entities.filter((e) => e.kind === 'obstacle');
+  const close = obs.filter((e, i) => i > 0 && e.lane !== obs[i - 1].lane && e.x - (obs[i - 1].x + obs[i - 1].w) < 420);
+  assert.ok(close.length > 0, 'Park has some jump/duck pairs');
 });
 
 test('every stage can be cleared: the autopilot finishes them all without running out of hearts', () => {
@@ -326,12 +332,11 @@ test('the daily run ends early when the hearts run out, and still gets a score',
 
 test('stages open by playing: finishing one opens the next', () => {
   let p = emptyProgress();
-  const [a, b, c] = STAGES.cat;
+  const [a, b] = stagesFor('cat');
   assert.equal(isUnlocked(p, 'cat', a.id), true);
   assert.equal(isUnlocked(p, 'cat', b.id), false);
   p = recordStage(p, { stageId: a.id, stars: 1, treats: 3 });
   assert.equal(isUnlocked(p, 'cat', b.id), true);
-  assert.equal(isUnlocked(p, 'cat', c.id), false);
   p = recordStage(p, { stageId: a.id, stars: 3, treats: 1 });
   p = recordStage(p, { stageId: a.id, stars: 2, treats: 9 });
   assert.equal(p.stars[a.id], 3, 'best stars kept');
@@ -339,7 +344,7 @@ test('stages open by playing: finishing one opens the next', () => {
   assert.equal(p.plays[a.id], 3);
   assert.equal(suggestedStage(p, 'cat').id, b.id);
   assert.equal(nextStageAfter('cat', a.id).id, b.id);
-  assert.equal(nextStageAfter('cat', STAGES.cat[5].id), null);
+  assert.equal(nextStageAfter('cat', b.id), null);
 });
 
 test('endless chunk generation never runs out and caps speed so it stays playable', () => {
@@ -438,8 +443,8 @@ test('double jump: second tap in the air gives one smaller extra jump and resets
 });
 
 test('chase mode: gap shrinks faster over time and drops on hit, grows on treats/streak/speed, and caught at 0', () => {
-  assert.equal(chaserFor('dog').emoji, '🛁');
-  assert.equal(chaserFor('cat').emoji, '🐕');
+  assert.equal(chaserFor('dog').emoji, '🤖');
+  assert.equal(chaserFor('cat').emoji, '🤖');
   assert.equal(CHASE_HIT_DROP, 20);
   assert.equal(CHASE_SHRINK_START, 2);
   assert.equal(CHASE_SHRINK_END, 6);
@@ -608,7 +613,7 @@ test('instructions overlay shows only for the first 2 runs of each mode', () => 
   assert.equal(shouldShowHowTo(runs, chase), false);
 });
 
-test('3-lane controls switch lanes left/right, avoid obstacles by dodging or jumping, and double-jump caps at MAX_JUMP_HEIGHT', () => {
+test('side-scroller jump clears low obstacles, duck clears high obstacles, and double-jump caps at MAX_JUMP_HEIGHT', () => {
   const endless = endlessStage('cat');
   const chase = chaseStage('cat');
   assert.deepEqual(Object.keys(endless.obstacles).sort(), ['bench', 'trash']);
@@ -617,34 +622,14 @@ test('3-lane controls switch lanes left/right, avoid obstacles by dodging or jum
   assert.equal(OBSTACLES.trash.lane, 'low');
 
   const base = newRun(endless, { seed: 7 });
-  const obsList = base.entities.filter((e) => e.kind === 'obstacle');
-  assert.ok(obsList.some((e) => e.type === 'bench' || e.type === 'trash'));
-  assert.ok(obsList.every((e) => LANES.includes(e.trackLane)));
-
-  // Left and right inputs switch lanes toward -1 and +1
-  let rLeft = step({ ...base, entities: [] }, DT, { laneLeft: true, left: true });
-  let rRight = step({ ...base, entities: [] }, DT, { laneRight: true, right: true });
-  for (let i = 0; i < 6; i++) {
-    rLeft = step({ ...rLeft, entities: [] }, DT, {});
-    rRight = step({ ...rRight, entities: [] }, DT, {});
-  }
-  assert.equal(rLeft.player.trackLane, -1);
-  assert.ok(rLeft.player.lanePos < 0);
-  assert.equal(rRight.player.trackLane, 1);
-  assert.ok(rRight.player.lanePos > 0);
-
-  // Obstacle in center trackLane 0 hits when staying in lane 0, dodged by switching lane or jumping
-  const centerObs = { id: 9001, kind: 'obstacle', type: 'bench', trackLane: 0, lane: 'low', x: base.dist + 80, y: 0, w: 58, h: 28, move: 0 };
+  const centerObs = { id: 9001, kind: 'obstacle', type: 'bench', lane: 'low', x: base.dist + 80, y: 0, w: 58, h: 28, move: 0 };
   let stayRun = { ...base, entities: [centerObs], cursor: 0 };
-  let dodgeRun = step({ ...base, entities: [{ ...centerObs }], cursor: 0 }, DT, { laneRight: true });
   let jumpRun = step({ ...base, entities: [{ ...centerObs }], cursor: 0 }, DT, { jump: true });
   for (let i = 0; i < 24; i++) {
     stayRun = step(stayRun, DT);
-    dodgeRun = step(dodgeRun, DT);
     jumpRun = step(jumpRun, DT);
   }
   assert.equal(stayRun.hits, 1);
-  assert.equal(dodgeRun.hits, 0);
   assert.equal(jumpRun.hits, 0);
 
   let rAir = step({ ...base, entities: [] }, DT, { jump: true });
